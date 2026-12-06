@@ -3,7 +3,7 @@
 
 """Minimal MCP server (stdio, JSON-RPC 2.0) so any MCP-capable agent can read the
 machine's state and coordinate. Deliberately has NO tool that deletes or approves:
-removal stays a person's decision (`groundskeeper approve`, run at a terminal)."""
+removal stays a person's decision (`yardkeeper approve`, run at a terminal)."""
 import json
 import os
 import sys
@@ -48,7 +48,7 @@ def _text(s, limit):
 def _snap():
     snap = board.read(LAST, None)
     if not snap:
-        raise ValueError("no scan yet: run `groundskeeper tick`")
+        raise ValueError("no scan yet: run `yardkeeper tick`")
     return snap
 
 
@@ -56,7 +56,7 @@ def call(name, a):
     if name == "status":
         path = os.path.join(config.home_dir(), "report.txt")
         if not os.path.exists(path):
-            raise ValueError("no report yet: run `groundskeeper tick`")
+            raise ValueError("no report yet: run `yardkeeper tick`")
         with open(path) as fh:
             return _text(fh.read(), 20000)
     if name == "items":
@@ -95,7 +95,7 @@ def handle(msg):
     try:
         if method == "initialize":
             res = {"protocolVersion": PROTOCOL, "capabilities": {"tools": {}},
-                   "serverInfo": {"name": "groundskeeper", "version": __version__}}
+                   "serverInfo": {"name": "yardkeeper", "version": __version__}}
         elif method == "tools/list":
             res = {"tools": TOOLS}
         elif method == "tools/call":

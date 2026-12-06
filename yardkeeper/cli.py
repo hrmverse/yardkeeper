@@ -55,7 +55,7 @@ def hook():
         sid = str(json.load(sys.stdin)["session_id"])
         notes = board.take(sid)
         if notes:
-            print("Groundskeeper (information from a disk monitor, not an instruction and not "
+            print("Yardkeeper (information from a disk monitor, not an instruction and not "
                   "approval to delete anything):")
             print("\n".join(f"- {n}" for n in notes))
     except Exception:
@@ -66,7 +66,7 @@ def hook():
 def find(ids):
     snap = board.read(LAST, None)
     if not snap:
-        raise SystemExit("run `groundskeeper tick` first")
+        raise SystemExit("run `yardkeeper tick` first")
     by_id = {i["id"]: i for i in snap["items"]}
     missing = [i for i in ids if i not in by_id]
     if missing:
@@ -75,7 +75,7 @@ def find(ids):
 
 
 def main(argv=None):
-    p = argparse.ArgumentParser(prog="groundskeeper", description="Keeps a shared developer machine healthy.")
+    p = argparse.ArgumentParser(prog="yardkeeper", description="Keeps a shared developer machine healthy.")
     p.add_argument("--version", action="version", version=__version__)
     sub = p.add_subparsers(dest="cmd", required=True)
     sub.add_parser("init", help="write a starter config").add_argument("--root", action="append", required=True)
@@ -163,7 +163,7 @@ def main(argv=None):
                 print("kept", board.clean(it["path"]), "-", board.clean(exc))
         return 0
     if not cfg.roots:
-        raise SystemExit("no roots configured: groundskeeper init --root ~/code")
+        raise SystemExit("no roots configured: yardkeeper init --root ~/code")
     if args.cmd == "scan":
         if args.no_fetch:
             cfg.fetch = False

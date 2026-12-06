@@ -42,7 +42,7 @@ None of the three tool pages we read described scheduling, forecasting or two-wa
                                                |
                             agent hooks (each session gets its own notices)
                                                |
-                         optional smart layer: an agent following skills/groundskeeper/SKILL.md
+                         optional smart layer: an agent following skills/yardkeeper/SKILL.md
 
 ### Key trade-off: where the intelligence sits
 | Option | Cost | Safety | Judgement |
@@ -81,7 +81,7 @@ simulators); MCP server; notification UI; reversible removal; model-written summ
 | Licence and price | open source core; closed; paid only | open source core (MIT or Apache-2.0); charge later for team mode if anyone asks |
 | Channel | PyPI via `uvx`/`pipx`; Homebrew; agent plugin marketplace | PyPI first, then a Claude Code plugin bundling hook and skill |
 | First platform | macOS; macOS + Linux | macOS, say so plainly |
-| Name | "Groundskeeper" is a working name | check PyPI, Homebrew, GitHub and trademarks before publishing |
+| Name | "Yardkeeper" is a working name | check PyPI, Homebrew, GitHub and trademarks before publishing |
 
 ## How we would know it works
 Free space stays above the floor with no manual cleanup for two weeks; zero reports of

@@ -1,4 +1,4 @@
-# Groundskeeper (working name)
+# Yardkeeper (working name)
 
 Keeps a developer machine healthy when many coding agents share it. It watches disk,
 worktrees, build output and processes, works out what is safe to remove, shows why
@@ -10,15 +10,15 @@ checked for availability. Exercised on macOS only; Linux needs `lsof` and is unt
 
 ## Quick start (Python 3.11+, git, lsof; no other dependencies)
 
-    pip install -e .                      # or: python3 -m groundskeeper ...
-    groundskeeper init --root ~/code
-    groundskeeper scan                    # deletes nothing; fetches only if config says so
-    groundskeeper show <id>               # details of one item
-    groundskeeper tick                    # the hourly run: record, forecast, notify, report
-    groundskeeper clean                   # preview orphaned build folders; --apply removes them
-    groundskeeper approve <id>            # remove a reviewed item; asks you at a terminal
-    groundskeeper claim PATH --owner me --why "demo Friday"
-    groundskeeper schedule                # preview the hourly job; --write saves it
+    pip install -e .                      # or: python3 -m yardkeeper ...
+    yardkeeper init --root ~/code
+    yardkeeper scan                    # deletes nothing; fetches only if config says so
+    yardkeeper show <id>               # details of one item
+    yardkeeper tick                    # the hourly run: record, forecast, notify, report
+    yardkeeper clean                   # preview orphaned build folders; --apply removes them
+    yardkeeper approve <id>            # remove a reviewed item; asks you at a terminal
+    yardkeeper claim PATH --owner me --why "demo Friday"
+    yardkeeper schedule                # preview the hourly job; --write saves it
 
 ## Safety promise
 
@@ -35,12 +35,12 @@ checked for availability. Exercised on macOS only; Linux needs `lsof` and is unt
 
 ## Telling Claude Code sessions about finished work
 
-Add `groundskeeper hook` as a `UserPromptSubmit` hook in your Claude Code settings.
+Add `yardkeeper hook` as a `UserPromptSubmit` hook in your Claude Code settings.
 Each session then receives only its own notices, marked as information rather than approval.
 
 ## Approving removals
 
-Removal that needs a person (`groundskeeper approve <id>`, `clean --apply`) asks for your account
+Removal that needs a person (`yardkeeper approve <id>`, `clean --apply`) asks for your account
 password through `sudo`. An agent running as your user can fake a terminal and read every id, but it
 cannot type your password. If your `sudo` needs no password, approvals are refused: there would be
 no proof of a person. This stops agents that follow instructions; it does not stop code that edits
@@ -48,22 +48,22 @@ the tool or runs `rm` itself (see `docs/REVIEW.md`).
 
 ## MCP server
 
-`groundskeeper mcp` speaks MCP over stdio. Tools: `status`, `items`, `show`, `notices`, `claims`,
+`yardkeeper mcp` speaks MCP over stdio. Tools: `status`, `items`, `show`, `notices`, `claims`,
 `claim`, `release`. It has no tool that deletes or approves; removal stays with a person
-(`groundskeeper approve`, at a terminal). Everything it returns is framed as untrusted data.
+(`yardkeeper approve`, at a terminal). Everything it returns is framed as untrusted data.
 
 ## Claude Code plugin
 
 This folder is also a plugin: skill, MCP server and the notice hook (`SessionStart` and
 `UserPromptSubmit`). Installing it turns the hook on, so install it only when you want sessions
 to receive notices. Nothing in it deletes anything. Try it without installing:
-`claude --plugin-dir /path/to/groundskeeper`.
+`claude --plugin-dir /path/to/yardkeeper`.
 
 ## Smart mode
 
-`skills/groundskeeper/SKILL.md` teaches an agent to run the hourly round: read the report, judge the
+`skills/yardkeeper/SKILL.md` teaches an agent to run the hourly round: read the report, judge the
 unclear cases, ask the owning sessions, and bring decisions to you. The agent advises;
-only the rules in `groundskeeper/policy.py` decide what is deletable.
+only the rules in `yardkeeper/policy.py` decide what is deletable.
 
 ## Licence
 

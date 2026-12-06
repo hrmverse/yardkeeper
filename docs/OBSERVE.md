@@ -1,15 +1,15 @@
 # Observe-only week: 2026-12-05 to 2026-12-12 (this Mac)
 
-Job `dev.groundskeeper.tick`, hourly, runs this working copy. Config and state are in
-`~/.groundskeeper`; `auto_clean = false`, `fetch = false`. No agent hook is installed.
+Job `dev.yardkeeper.tick`, hourly, runs this working copy. Config and state are in
+`~/.yardkeeper`; `auto_clean = false`, `fetch = false`. No agent hook is installed.
 
 Stop it:
 
-    launchctl bootout gui/$(id -u)/dev.groundskeeper.tick
-    rm ~/Library/LaunchAgents/dev.groundskeeper.tick.plist
+    launchctl bootout gui/$(id -u)/dev.yardkeeper.tick
+    rm ~/Library/LaunchAgents/dev.yardkeeper.tick.plist
 
 ## Measures
-1. Wrong "may be removed" calls (target none). Every offer is logged in `~/.groundskeeper/ticks.jsonl`.
+1. Wrong "may be removed" calls (target none). Every offer is logged in `~/.yardkeeper/ticks.jsonl`.
 2. Run time (`seconds` in the same log; target under 60).
 3. How often sessions act on notices cannot be measured this week: the hook is not installed.
 
@@ -30,3 +30,7 @@ Stop it:
   220 s and 124 s once load fell below 1. No wrong offers seen; nothing removed (auto_clean off).
 - 23:55: scratch folder sizes are now cached for 3 h (`scratch_size_cache_hours`), with a test (36 pass).
   Not yet committed (waiting for the owner's say-so for follow-up commits).
+- 12-06 ~02:00: renamed Groundskeeper to Yardkeeper (name taken on PyPI and npm; owner chose `hrmverse/yardkeeper`).
+  Folder is now `~/projects/yardkeeper`, state `~/.yardkeeper`, job `dev.yardkeeper.tick`. The old job was
+  removed and the new one loaded; the old plist is kept at `~/.yardkeeper/old-dev.groundskeeper.tick.plist`.
+  History in `ticks.jsonl` carries over. Same settings: auto_clean off, fetch off, no hook.
