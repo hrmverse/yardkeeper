@@ -15,6 +15,9 @@ LABEL = "dev.groundskeeper.tick"
 def files(platform=None):
     platform = platform or sys.platform
     pkg_parent = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    for p in (pkg_parent, home_dir(), sys.executable):
+        if any(c in p for c in '"%\n\\$\r'):
+            raise ValueError(f"cannot write a job file: the path {p!r} has characters the scheduler treats specially")
     argv = [sys.executable, "-m", "groundskeeper", "tick"]
     if platform == "darwin":
         path = os.path.expanduser(f"~/Library/LaunchAgents/{LABEL}.plist")

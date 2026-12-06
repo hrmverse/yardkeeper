@@ -7,8 +7,10 @@ description: Hourly coordination round for a machine shared by coding agents - d
 
 1. Run `groundskeeper tick`. Read the report; use `groundskeeper scan --json` for detail.
 2. If free space is falling, name the largest growth and its owner.
-3. Clean only through `groundskeeper clean` (preview first, then `--apply`).
-   Never delete with `rm`, and never work around a "kept" reason.
+3. You never delete. `groundskeeper clean` without `--apply` previews orphaned build
+   folders; applying a removal (`clean --apply`, `approve`) asks for the owner's account
+   password at a terminal and is the owner's step. Never use `rm`, and never work around a
+   "kept" reason.
 4. For finished work held by another session, send that session one short message:
    what, how big, why you think it is finished, and "ignore this if it is still in use".
    At most once every four hours per session.
@@ -17,5 +19,5 @@ description: Hourly coordination round for a machine shared by coding agents - d
 6. Never commit, merge, push, prune or remove another session's work. Never stop a
    process you did not start.
 7. Batch everything that needs the owner into one numbered list with a recommendation
-   for each. Removal that needs approval is `groundskeeper approve <id>`, run by the owner.
+   for each. Removal that needs approval is `groundskeeper approve <id>`, run by the owner (it asks for their password).
 8. Report only what changed. If nothing did, say so in one line.

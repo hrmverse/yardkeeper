@@ -23,8 +23,10 @@ def audit(entry):
 
 
 def reverify(cfg, old, usage):
-    claims = board.claims()
+    claims = board.claims(strict=True)
     path = old["path"]
+    if old["kind"] != "orphan-build" and gitinfo.runs_programs(old["repo"]) is not False:
+        raise Refused("its repository's git config would run other programs")
     if old["kind"] == "orphan-build":
         return policy.derived_data_item(cfg, path, usage, claims)
     if old["kind"] == "build-output":
@@ -51,6 +53,8 @@ def delete_folder(path, parent):
     if os.path.islink(path) or real(path) != path or os.path.dirname(path) != parent or path == parent:
         raise Refused("path failed the containment check")
     device = os.lstat(path).st_dev
+    if os.path.ismount(path) or os.lstat(parent).st_dev != device:
+        raise Refused("it is a mount point")
 
     def fail(exc):
         raise Refused(f"cannot read all of it: {exc}")
@@ -70,7 +74,7 @@ def last_look(old, new, collect):
     usage = collect()
     paths = [new["path"]] + ([new["worktree"]] if new["kind"] == "build-output" else [])
     for path in paths:
-        if any(overlaps(path, c["path"]) for c in board.claims()):
+        if any(overlaps(path, c["path"]) for c in board.claims(strict=True)):
             raise Refused("claimed while it was being checked")
         if usage.in_use(path) is not False:
             raise Refused("came into use while it was being checked")
@@ -111,7 +115,10 @@ def remove_worktree(cfg, new):
     if template:
         if any(c in path for c in "$`\n"):  # tools such as make expand these
             raise Refused("path has characters that a custom command might execute")
-        argv = [a.format(repo=new["repo"], path=path) for a in template]
+        try:
+            argv = [a.format(repo=new["repo"], path=path) for a in template]
+        except (IndexError, KeyError, ValueError) as exc:
+            raise Refused(f"bad remove_commands template: {exc}")
     else:  # never --force: git's own refusals are a second line of defence
         argv = gitinfo.GIT + ["-C", new["repo"], "worktree", "remove", path]
     r = run(argv, timeout=600)

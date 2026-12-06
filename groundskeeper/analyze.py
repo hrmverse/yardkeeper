@@ -20,9 +20,12 @@ def history(limit=500):
     out = []
     for line in lines:
         try:
-            out.append(json.loads(line))
+            row = json.loads(line)
         except ValueError:
             continue  # a half-written line after a crash
+        if (isinstance(row, dict) and isinstance(row.get("ts"), (int, float))
+                and isinstance(row.get("free"), (int, float)) and isinstance(row.get("sizes", {}), dict)):
+            out.append(row)
     return out
 
 

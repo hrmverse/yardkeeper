@@ -25,7 +25,9 @@ UTF8 = "en_US.UTF-8" if sys.platform == "darwin" else "C.UTF-8"
 
 
 def run(args, timeout=30, cwd=None):
-    env = dict(os.environ, GIT_TERMINAL_PROMPT="0", LC_ALL=UTF8)
+    # an inherited GIT_DIR, GIT_CONFIG_* or GIT_EXTERNAL_DIFF would aim git at another repository
+    env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+    env.update(GIT_TERMINAL_PROMPT="0", LC_ALL=UTF8)
     try:
         p = subprocess.run(args, capture_output=True, text=True, encoding="utf-8", errors="surrogateescape",
                            timeout=timeout, cwd=cwd, env=env, stdin=subprocess.DEVNULL)
@@ -92,8 +94,30 @@ def load_per_core():
     return os.getloadavg()[0] / (os.cpu_count() or 1)
 
 
+def proc_processes(root="/proc"):
+    """Process list from /proc when `ps` is missing. CPU and memory are not measured (0)."""
+    rows = []
+    try:
+        names = [d for d in os.listdir(root) if d.isdigit()]
+    except OSError:
+        return None
+    for pid in names:
+        try:
+            with open(os.path.join(root, pid, "cmdline"), "rb") as fh:
+                cmd = fh.read().replace(b"\0", b" ").decode("utf-8", "surrogateescape").strip()
+            with open(os.path.join(root, pid, "stat"), "rb") as fh:
+                stat = fh.read().decode("utf-8", "surrogateescape")
+            ppid = int(stat.rsplit(")", 1)[1].split()[1])
+        except (OSError, ValueError, IndexError):
+            continue
+        rows.append({"pid": int(pid), "ppid": ppid, "cpu": 0.0, "rss_kb": 0, "etime": "", "command": cmd or f"[{pid}]"})
+    return rows or None
+
+
 def processes():
     r = run(["ps", "-axo", "pid=,ppid=,pcpu=,rss=,etime=,command="])
+    if r.rc == 127 and sys.platform.startswith("linux"):  # minimal image without procps
+        return proc_processes()
     if r.rc != 0:
         return None
     rows = []
@@ -113,6 +137,32 @@ class Usage:
         self.paths = None if open_paths is None else sorted({key(p) for p in open_paths})
         self.commands = commands
 
+    @staticmethod
+    def proc_paths(root="/proc"):
+        """Linux without lsof: each process's working directory, executable and open files.
+        A process we may not inspect is skipped, which can only miss a use, so the caller
+        still treats an empty result as unknown."""
+        paths, me = [], str(os.getpid())
+        try:
+            pids = [d for d in os.listdir(root) if d.isdigit() and d != me]
+        except OSError:
+            return []
+        for pid in pids:
+            base = os.path.join(root, pid)
+            links = [os.path.join(base, n) for n in ("cwd", "exe")]
+            try:
+                links += [os.path.join(base, "fd", f) for f in os.listdir(os.path.join(base, "fd"))]
+            except OSError:
+                pass
+            for link in links:
+                try:
+                    target = os.readlink(link)
+                except OSError:
+                    continue
+                if target.startswith("/"):
+                    paths.append(target.removesuffix(" (deleted)"))
+        return paths
+
     @classmethod
     def collect(cls):
         r = run(["lsof", "-nP", "-w", "-Fpn"], timeout=90)
@@ -122,6 +172,8 @@ class Usage:
                 pid = line[1:]
             elif line.startswith("n/") and pid != me:
                 paths.append(unescape(line[1:]))
+        if r.rc == 127 and sys.platform.startswith("linux"):  # lsof is not installed
+            paths, r = cls.proc_paths(), Result(0, "", "")
         # lsof exits 1 for harmless warnings; a timeout or an empty list is a failure
         ok = r.rc in (0, 1) and paths
         procs = processes()

@@ -14,7 +14,7 @@ import unittest
 from contextlib import redirect_stdout
 from unittest import mock
 
-from groundskeeper import actions, analyze, board, cli, config, gitinfo, policy, scan, system
+from groundskeeper import actions, analyze, approval, board, cli, config, gitinfo, policy, scan, system
 
 IDLE = system.Usage([], [])
 
@@ -38,6 +38,10 @@ def age(path, hours=1000):
     os.utime(path, (t, t))
 
 
+def real_path(p):
+    return os.path.realpath(p)
+
+
 class Base(unittest.TestCase):
     def setUp(self):
         self.tmp = os.path.realpath(tempfile.mkdtemp())
@@ -57,8 +61,12 @@ class Base(unittest.TestCase):
         sh(self.repo, "commit", "-qm", "init")
         self.wt = os.path.join(self.tmp, "code", "wt")
         sh(self.repo, "worktree", "add", "-q", "-b", "feature", self.wt)
+        put(os.path.join(self.wt, "feature.txt"))  # finished work: committed, then fast-forward merged
+        sh(self.wt, "add", "-A")
+        sh(self.wt, "commit", "-qm", "work")
+        sh(self.repo, "merge", "-q", "--ff-only", "feature")
         self.cfg = config.Config(roots=[os.path.join(self.tmp, "code")], fetch=False,
-                                 derived_data=os.path.join(self.tmp, "dd"),
+                                 derived_data=os.path.join(self.tmp, "DerivedData"),
                                  claude_dir=os.path.join(self.tmp, "claude"))
 
     def judge(self, usage=IDLE, sessions=(), old=True):
@@ -83,6 +91,36 @@ class Worktrees(Base):
         actions.execute(self.cfg, it, approved=True, collect=lambda: IDLE)
         self.assertFalse(os.path.exists(self.wt))
         sh(self.repo, "rev-parse", "--verify", "feature")  # the branch survives
+
+    def test_branch_with_no_commits_is_not_finished_work(self):
+        other = os.path.join(self.tmp, "code", "wt2")
+        sh(self.repo, "worktree", "add", "-q", "-b", "empty", other)
+        age(other)
+        trees = gitinfo.list_worktrees(self.repo)
+        t = [x for x in trees if x["path"] == other][0]
+        e = gitinfo.inspect(self.repo, t, gitinfo.base_ref(self.repo), [x["path"] for x in trees])
+        self.assertEqual(e["merged"], "empty")
+        self.assertBlocked(policy.worktree_item(self.cfg, e, IDLE, [], []), "no commits yet")
+
+    def test_worktree_config_that_runs_programs_blocks(self):
+        sh(self.repo, "config", "extensions.worktreeConfig", "true")
+        sh(self.wt, "config", "--worktree", "filter.x.clean", "echo hi")
+        self.assertBlocked(self.judge(), "would run other programs")
+
+    def test_newline_in_a_worktree_path_cannot_forge_a_record(self):
+        evil = os.path.join(self.tmp, "code", "wt\n\nworktree " + os.path.join(self.tmp, "victim"))
+        os.makedirs(os.path.join(self.tmp, "victim"))
+        sh(self.repo, "worktree", "add", "-q", "-b", "evil", evil)
+        paths = [t["path"] for t in gitinfo.list_worktrees(self.repo)]
+        self.assertNotIn(os.path.join(self.tmp, "victim"), paths)
+        self.assertIn(real_path(evil), paths)
+
+    def test_inherited_git_environment_does_not_redirect_inspection(self):
+        other = os.path.join(self.tmp, "other")
+        os.makedirs(other)
+        sh(other, "init", "-q")
+        with mock.patch.dict(os.environ, {"GIT_DIR": os.path.join(other, ".git")}):
+            self.assertEqual(len(gitinfo.list_worktrees(self.repo)), 2)
 
     def test_fresh_checkout_is_not_finished_work(self):
         self.assertBlocked(self.judge(old=False), "changed in the last")
@@ -302,12 +340,43 @@ class ReviewFindings(Base):
 
 class Orphans(Base):
     def folder(self, project):
-        p = os.path.join(self.cfg.derived_data, "App-abc")
+        p = os.path.join(self.cfg.derived_data, "App-" + "a" * 28)
         os.makedirs(p)
         with open(os.path.join(p, "info.plist"), "wb") as fh:
             plistlib.dump({"WorkspacePath": project}, fh)
         age(p)
         return p
+
+    def test_only_xcode_named_folders_in_a_derived_data_folder_can_be_orphans(self):
+        p = self.folder(os.path.join(self.tmp, "gone", "App.xcodeproj"))
+        odd = os.path.join(self.cfg.derived_data, "my-documents")
+        shutil.copytree(p, odd)
+        age(odd)
+        self.assertBlocked(policy.derived_data_item(self.cfg, odd, IDLE, []), "not an Xcode build folder")
+        elsewhere = os.path.join(self.tmp, "not-dd", "App-" + "a" * 28)
+        shutil.copytree(p, elsewhere)
+        age(elsewhere)
+        self.assertBlocked(policy.derived_data_item(self.cfg, elsewhere, IDLE, []), "not an Xcode build folder")
+
+    def test_a_mount_point_is_never_emptied(self):
+        p = self.folder(os.path.join(self.tmp, "gone", "App.xcodeproj"))
+        with mock.patch.object(actions.os.path, "ismount", return_value=True):
+            with self.assertRaisesRegex(actions.Refused, "mount point"):
+                actions.delete_folder(p, os.path.dirname(p))
+        self.assertTrue(os.path.isdir(p))
+
+    def test_project_on_an_absent_volume_is_not_gone(self):
+        p = self.folder(os.path.join(self.tmp, "gone", "App.xcodeproj"))
+        real_stat = os.stat
+        top = self.tmp
+
+        def stat(path, *a, **k):
+            r = real_stat(path, *a, **k)
+            if path == top:  # pretend the nearest existing ancestor sits on another device
+                return os.stat_result((r.st_mode, r.st_ino, r.st_dev + 1) + tuple(r)[3:])
+            return r
+        with mock.patch.object(policy.os, "stat", side_effect=stat):
+            self.assertBlocked(policy.derived_data_item(self.cfg, p, IDLE, []), "cannot establish")
 
     def test_orphan_is_tier_one_and_removed(self):
         p = self.folder(os.path.join(self.tmp, "gone", "App.xcodeproj"))
@@ -367,10 +436,80 @@ class Board(Base):
         with mock.patch("sys.stdin", io.StringIO("garbage")):
             self.assertEqual(cli.hook(), 0)
 
-    def test_corrupt_claims_stop_the_run(self):
+    def test_corrupt_claims_stop_removal_but_not_reporting(self):
         put(os.path.join(config.home_dir(), "claims.json"), "{")
         with self.assertRaises(ValueError):
-            board.claims()
+            board.claims(strict=True)
+        self.assertEqual(board.claims(), [])
+        put(os.path.join(config.home_dir(), "claims.json"), json.dumps(["x", {"path": 1}, {"path": "/a", "expires": "no"}]))
+        self.assertEqual(board.claims(), [])
+
+    def test_claims_are_capped_and_cannot_cover_the_whole_home_or_root(self):
+        for bad in ("/", os.path.expanduser("~"), "/Users"):
+            with self.assertRaises(ValueError):
+                board.claim(bad, "me", "x", 1)
+        p = os.path.join(self.tmp, "work")
+        os.makedirs(p)
+        board.claim(p, "me", "x\x1b[2J", 1e9)
+        c = board.claims()[0]
+        self.assertLessEqual(c["expires"] - time.time(), board.MAX_CLAIM_HOURS * 3600 + 5)
+        self.assertNotIn("\x1b", c["why"])
+
+    def test_state_files_are_private_and_a_stuck_lock_times_out(self):
+        board.write("x.json", {})
+        self.assertEqual(os.stat(os.path.join(config.home_dir(), "x.json")).st_mode & 0o777, 0o600)
+        self.assertEqual(os.stat(config.home_dir()).st_mode & 0o777, 0o700)
+        with board.locked("t"):
+            with self.assertRaises(TimeoutError):
+                with board.locked("t", wait=0.2):
+                    pass
+
+    def test_damaged_history_rows_are_ignored(self):
+        put(os.path.join(config.home_dir(), "history.jsonl"), '1\n{"ts": "x"}\n{"ts": 5, "free": 7}\n')
+        self.assertEqual(analyze.history(), [{"ts": 5, "free": 7}])
+
+    def test_person_proof_refuses_without_terminal_nopasswd_or_wrong_password(self):
+        def runner(rcs):
+            calls = []
+
+            def run(argv, **kw):
+                calls.append(argv[1:])
+                return mock.Mock(returncode=rcs.pop(0) if rcs else 0)
+            return run, calls
+        ok = lambda: True
+        with self.assertRaisesRegex(approval.NotAPerson, "terminal"):
+            approval.prove_person(run=runner([])[0], isatty=lambda: False, sudo="/bin/sh")
+        # -k, then -n -v succeeds: sudo needs no password, so there is no boundary
+        with self.assertRaisesRegex(approval.NotAPerson, "without a password"):
+            approval.prove_person(run=runner([0, 0])[0], isatty=ok, sudo="/bin/sh")
+        # -k, -n -v fails (good), -v fails: wrong password
+        with self.assertRaisesRegex(approval.NotAPerson, "not accepted"):
+            approval.prove_person(run=runner([0, 1, 1])[0], isatty=ok, sudo="/bin/sh")
+        run, calls = runner([0, 1, 0, 0])
+        with mock.patch("builtins.print"):
+            approval.prove_person(run=run, isatty=ok, sudo="/bin/sh")
+        self.assertEqual(calls[0], ["-k"])
+        self.assertEqual(calls[-1], ["-k"])
+
+    def test_clean_apply_and_approve_both_demand_proof_of_a_person(self):
+        for argv in (["clean", "--apply"], ["approve", "abc"]):
+            with self.subTest(argv):
+                with mock.patch.object(config, "load", return_value=self.cfg), \
+                        mock.patch.object(approval, "prove_person", side_effect=approval.NotAPerson("no person")):
+                    with self.assertRaisesRegex(SystemExit, "no person"):
+                        cli.main(argv)
+
+    def test_notes_and_errors_cannot_carry_terminal_escapes(self):
+        from groundskeeper import report
+        snap = {"ts": time.time(), "free": 5 * 2**30, "total": 10 * 2**30, "load_per_core": 0.1, "sessions": [],
+                "items": [], "processes": [], "notes": ["kept /x\x1b[2J\x1b]0;pwned\x07"]}
+        self.assertNotIn("\x1b", report.render(snap))
+
+    def test_job_file_refuses_paths_the_scheduler_would_misread(self):
+        from groundskeeper import schedule
+        with mock.patch.object(schedule, "home_dir", return_value='/tmp/a"b%h'):
+            with self.assertRaises(ValueError):
+                schedule.files("linux")
 
     def test_approve_refuses_without_a_terminal(self):
         with self.assertRaisesRegex(SystemExit, "terminal"):
@@ -453,15 +592,16 @@ class PluginPackage(unittest.TestCase):
 
     def test_mcp_and_hook_commands_run_the_module_without_installation(self):
         srv = self.load(".mcp.json")["mcpServers"]["groundskeeper"]
-        self.assertEqual(srv["args"], ["-m", "groundskeeper", "mcp"])
+        self.assertEqual(srv["args"], ["-P", "-m", "groundskeeper", "mcp"])
         self.assertEqual(srv["env"]["PYTHONPATH"], "${CLAUDE_PLUGIN_ROOT}")
         for ev in ("SessionStart", "UserPromptSubmit"):
             cmd = self.load("hooks/hooks.json")["hooks"][ev][0]["hooks"][0]["command"]
-            self.assertIn("-m groundskeeper hook", cmd)
+            self.assertIn("-P -m groundskeeper hook", cmd)
 
     def test_hook_never_breaks_the_agent_on_bad_input(self):
-        r = subprocess.run([sys.executable, "-m", "groundskeeper", "hook"], input="garbage", text=True,
-                           capture_output=True, cwd=self.ROOT, timeout=20)
+        r = subprocess.run([sys.executable, "-P", "-m", "groundskeeper", "hook"], input="garbage", text=True,
+                           capture_output=True, cwd=self.ROOT, timeout=20,
+                           env=dict(os.environ, PYTHONPATH=self.ROOT))
         self.assertEqual((r.returncode, r.stdout), (0, ""))
 
 
@@ -483,3 +623,38 @@ class Licence(unittest.TestCase):
             self.assertIn("Apache License", fh.read(200))
         with open(os.path.join(root, "NOTICE")) as fh:
             self.assertIn("HrmVerse LLC", fh.read())
+
+
+class LinuxProc(unittest.TestCase):
+    def test_proc_fallback_reads_cwd_exe_and_fds_of_a_fake_proc_tree(self):
+        tmp = os.path.realpath(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, tmp)
+        work = os.path.join(tmp, "work")
+        os.makedirs(work)
+        for pid in ("101", str(os.getpid())):
+            os.makedirs(os.path.join(tmp, "proc", pid, "fd"))
+            os.symlink(work, os.path.join(tmp, "proc", pid, "cwd"))
+        os.symlink(os.path.join(work, "file.txt (deleted)"), os.path.join(tmp, "proc", "101", "fd", "3"))
+        os.makedirs(os.path.join(tmp, "proc", "self"))
+        got = system.Usage.proc_paths(os.path.join(tmp, "proc"))
+        self.assertIn(work, got)
+        self.assertIn(os.path.join(work, "file.txt"), got)
+        self.assertEqual(len(got), 2)  # our own pid and non-numeric entries are ignored
+
+    def test_missing_proc_means_unknown_not_idle(self):
+        self.assertEqual(system.Usage.proc_paths("/nonexistent-proc"), [])
+        self.assertIsNone(system.Usage(system.Usage.proc_paths("/nonexistent-proc") or None, []).in_use("/x"))
+
+    def test_proc_process_list_reads_cmdline_and_parent(self):
+        tmp = os.path.realpath(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, tmp)
+        d = os.path.join(tmp, "42")
+        os.makedirs(d)
+        with open(os.path.join(d, "cmdline"), "wb") as fh:
+            fh.write(b"node\0/work/app.js\0")
+        with open(os.path.join(d, "stat"), "wb") as fh:
+            fh.write(b"42 (my (odd) name) S 7 1 1 0")
+        os.makedirs(os.path.join(tmp, "self"))
+        rows = system.proc_processes(tmp)
+        self.assertEqual([(r["pid"], r["ppid"], r["command"]) for r in rows], [(42, 7, "node /work/app.js")])
+        self.assertIsNone(system.proc_processes("/nonexistent-proc"))

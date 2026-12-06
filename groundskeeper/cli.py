@@ -7,7 +7,7 @@ import os
 import sys
 import time
 
-from . import __version__, actions, analyze, board, config, report, schedule
+from . import __version__, actions, analyze, approval, board, config, report, schedule
 from .scan import derived_data_items, scan
 from .system import Usage
 
@@ -29,7 +29,7 @@ def tick(cfg):
                     actions.execute(cfg, it)
                     done.append(it["id"])
                 except (actions.Refused, OSError) as exc:
-                    snap["notes"].append(f"kept {it['path']}: {exc}")
+                    snap["notes"].append(f"kept {board.clean(it['path'])}: {board.clean(exc)}")
         snap["items"] = [i for i in snap["items"] if i["id"] not in done]
         keys = set()
         for it in snap["items"]:
@@ -147,6 +147,11 @@ def main(argv=None):
         print("To start it:", load_cmd)
         return 0
     if args.cmd == "clean":  # needs no repository scan
+        if args.apply:
+            try:
+                approval.prove_person()
+            except approval.NotAPerson as exc:
+                raise SystemExit(str(exc))
         for it in [i for i in derived_data_items(cfg, Usage.collect(), board.claims()) if i["tier"] == 1]:
             if not args.apply:
                 print("would remove", board.clean(it["path"]))
@@ -167,8 +172,10 @@ def main(argv=None):
     elif args.cmd == "tick":
         print(tick(cfg), end="")
     elif args.cmd == "approve":
-        if not (sys.stdin.isatty() and sys.stdout.isatty()):
-            raise SystemExit("approval needs a person at a terminal")
+        try:
+            approval.prove_person()
+        except approval.NotAPerson as exc:
+            raise SystemExit(str(exc))
         failed = 0
         for it in find(args.ids):
             if input(f"Remove {it['kind']} {board.clean(it['path'])}? Type its id to confirm: ").strip() != it["id"]:
@@ -178,7 +185,7 @@ def main(argv=None):
                 actions.execute(cfg, it, approved=True)
                 print("removed")
             except (actions.Refused, OSError) as exc:
-                print("kept -", exc)
+                print("kept -", board.clean(exc))
                 failed = 1
         return failed
     return 0
