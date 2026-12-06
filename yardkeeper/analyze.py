@@ -6,6 +6,7 @@ import json
 import os
 import time
 
+from . import board
 from .config import home_dir
 
 GB = 1024 ** 3
@@ -30,11 +31,9 @@ def history(limit=500):
 
 
 def record(snapshot):
-    os.makedirs(home_dir(), mode=0o700, exist_ok=True)
     row = {"ts": snapshot["ts"], "free": snapshot["free"],
            "sizes": {i["path"]: i["bytes"] for i in snapshot["items"] if i["bytes"] is not None}}
-    with open(os.path.join(home_dir(), "history.jsonl"), "a") as fh:
-        fh.write(json.dumps(row) + "\n")
+    board.append_line("history.jsonl", json.dumps(row))
 
 
 def log_tick(snapshot, seconds, removed, auto_clean):
@@ -44,8 +43,7 @@ def log_tick(snapshot, seconds, removed, auto_clean):
            "removed": removed, "notes": snapshot["notes"],
            "offered": [{k: i[k] for k in ("id", "kind", "path", "tier", "bytes")}
                        for i in snapshot["items"] if i["tier"]]}
-    with open(os.path.join(home_dir(), "ticks.jsonl"), "a") as fh:
-        fh.write(json.dumps(row) + "\n")
+    board.append_line("ticks.jsonl", json.dumps(row))
 
 
 def forecast(rows, floor_bytes, window_hours=24, now=None):

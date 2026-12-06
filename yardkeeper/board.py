@@ -13,6 +13,9 @@ from .config import home_dir, real
 
 
 MAX_CLAIM_HOURS = 72.0
+MAX_CLAIMS = 200
+MAX_CLAIMS_PER_OWNER = 20
+MAX_PRESENCE = 2000
 
 if os.name == "nt":
     import msvcrt
@@ -31,8 +34,25 @@ else:
 
 
 def private_home():
+    existed = os.path.isdir(home_dir())
     os.makedirs(home_dir(), mode=0o700, exist_ok=True)
-    os.chmod(home_dir(), 0o700)  # makedirs leaves an existing folder's mode alone
+    # makedirs leaves an existing folder's mode alone; only tighten a folder that is ours
+    if os.name == "nt" or not existed or os.stat(home_dir()).st_uid == os.getuid():
+        os.chmod(home_dir(), 0o700)
+
+
+def append_line(name, text, max_bytes=8 * 2**20):
+    """Append one line to a log in the home folder. A log past max_bytes is renamed, never
+    deleted (audit trails must survive), so no log grows without limit in one file."""
+    private_home()
+    path = os.path.join(home_dir(), name)
+    try:
+        if os.path.getsize(path) > max_bytes:
+            os.replace(path, f"{path}.{int(time.time())}")
+    except OSError:
+        pass
+    with open(path, "a") as fh:
+        fh.write(text + "\n")
 
 
 @contextlib.contextmanager
@@ -89,42 +109,52 @@ def claims(strict=False):
 
 def claim(path, owner, why, hours):
     path = real(path)
-    home = os.path.expanduser("~")
+    home = real(os.path.expanduser("~"))
+    # a claim keeps a path out of cleanup, so a broad one would block everything for everyone:
+    # the root, a home, and the folder that holds a person's projects are refused
     if (path in ("/", "/Users", "/home", home, os.path.dirname(home)) or os.path.dirname(path) == path
-            or not os.path.isabs(path)):
-        raise ValueError("a claim must name a specific folder, not a whole home or the root")
+            or not os.path.isabs(path) or os.path.dirname(path) == home or len(path) > 1000):
+        raise ValueError("a claim must name a specific folder inside a project, not a home, the root "
+                         "or a folder directly under home")
+    owner = clean(owner, 80)
     hours = max(0.0, min(float(hours), MAX_CLAIM_HOURS))
     with locked("claims"):
-        kept = [c for c in claims(strict=True) if not (c["path"] == path and c["owner"] == owner)]
-        kept.append({"path": path, "owner": clean(owner, 80), "why": clean(why, 200),
+        live = [c for c in claims(strict=True) if not (c["path"] == path and c.get("owner") == owner)]
+        if len(live) >= MAX_CLAIMS or sum(c.get("owner") == owner for c in live) >= MAX_CLAIMS_PER_OWNER:
+            raise ValueError("too many active claims: release some first")
+        live.append({"path": path, "owner": owner, "why": clean(why, 200),
                      "expires": time.time() + hours * 3600})
-        write("claims.json", kept)
+        write("claims.json", live)
 
 
 def release(path, owner):
     path = real(path)
+    owner = clean(owner, 80)
     with locked("claims"):
         before = claims(strict=True)
-        kept = [c for c in before if not (c["path"] == path and c["owner"] == owner)]
+        kept = [c for c in before if not (c["path"] == path and c.get("owner") == owner)]
         write("claims.json", kept)
     return len(before) - len(kept)
 
 
-def see(session_id, agent, cwd, now=None):
+def see(session_id, agent, cwd, now=None, wait=30.0):
     """Record that a session exists and where it works. Bounded, and only ever read as
-    evidence of presence."""
+    evidence of presence. A full board refuses newcomers rather than forgetting sessions
+    that exist, because forgetting one could make its worktree look unused."""
     now = now or time.time()
     sid = clean(session_id, 80)
-    with locked("presence"):
+    if not sid or not os.path.isabs(str(cwd)):
+        raise ValueError("a session needs an id and an absolute working folder")
+    with locked("presence", wait):
         try:
             rows = read("presence.json", {})
         except ValueError:
             rows = {}
         rows = {k: v for k, v in (rows.items() if isinstance(rows, dict) else [])
                 if isinstance(v, dict) and isinstance(v.get("seen"), (int, float)) and now - v["seen"] < 86400}
+        if sid not in rows and len(rows) >= MAX_PRESENCE:
+            raise ValueError("presence board is full")
         rows[sid] = {"agent": clean(agent, 30), "cwd": clean(cwd, 400), "seen": now}
-        for k in sorted(rows, key=lambda k: rows[k]["seen"])[:-200]:
-            del rows[k]
         write("presence.json", rows)
 
 
@@ -144,6 +174,7 @@ PHRASES = {
 
 def post(session_id, item, code, every_hours):
     """Queue a notice unless the same one was queued recently."""
+    session_id = clean(session_id, 80)
     with locked():
         notices = read("notices.json", {})
         k = f"{session_id}:{item}"
@@ -155,8 +186,9 @@ def post(session_id, item, code, every_hours):
         return True
 
 
-def take(session_id):
-    with locked():
+def take(session_id, wait=30.0):
+    session_id = clean(session_id, 80)
+    with locked("board", wait):
         notices = read("notices.json", {})
         mine = [n for n in notices.values() if n["session"] == session_id and not n["delivered"]]
         for n in mine:

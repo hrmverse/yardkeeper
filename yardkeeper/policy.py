@@ -31,7 +31,7 @@ def common_blockers(cfg, path, usage, claims, idle_hours):
             break
     for c in claims:
         if overlaps(path, c["path"]):
-            why.append(f"claimed by {c['owner']}: {c['why']}")
+            why.append("claimed by a session (see `yardkeeper claims`)")
     used = usage.in_use(path)
     if used is None:
         why.append("cannot tell whether a process is using it")
