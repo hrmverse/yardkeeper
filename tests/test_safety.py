@@ -262,6 +262,8 @@ class ReviewFindings(Base):
 
     def test_non_ascii_paths_are_seen_as_in_use(self):
         self.assertEqual(system.unescape("/x/n\\xc3\\xa9"), "/x/n\u00e9")
+        if sys.platform == "win32":  # lsof escapes do not exist there, and a desktop's own processes
+            return                    # can be unreadable, which correctly makes the answer "unknown"
         d = os.path.join(self.tmp, "wt-\u00e9")
         os.makedirs(d)
         p = subprocess.Popen(["sleep", "30"], cwd=d)
