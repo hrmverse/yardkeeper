@@ -247,28 +247,18 @@ class Usage:
         return paths
 
     @staticmethod
-    def psutil_paths():
-        """Windows: each process's working directory, executable and open files, through
-        psutil. Without psutil nothing can be said, so the result is unknown (None) and
-        everything is kept."""
-        try:
-            import psutil
-        except ImportError:
+    def psutil_paths(timeout=90):
+        """Windows: each process's working directory, executable and open files, gathered by a
+        helper process with a deadline (psutil can block on some handles). Without psutil, or
+        on a timeout, nothing can be said: the result is unknown (None) and everything is kept."""
+        r = run([sys.executable, "-m", "yardkeeper.winprobe"], timeout=timeout)
+        if r.rc != 0 or not r.out.strip():
             return None
-        paths, me = [], os.getpid()
-        for p in psutil.process_iter():
-            if p.pid == me:
-                continue
-            for get in (p.cwd, p.exe):
-                try:
-                    paths.append(get())
-                except (psutil.Error, OSError):
-                    continue
-            try:
-                paths += [f.path for f in p.open_files()]
-            except (psutil.Error, OSError):
-                continue
-        return paths or None
+        try:
+            paths = json.loads(r.out)
+        except ValueError:
+            return None
+        return [p for p in paths if isinstance(p, str)] or None
 
     @classmethod
     def collect(cls):

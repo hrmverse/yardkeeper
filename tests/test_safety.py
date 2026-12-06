@@ -785,9 +785,15 @@ class WindowsLayer(unittest.TestCase):
         with mock.patch.object(system, "run", return_value=system.Result(1, "", "boom")):
             self.assertIsNone(system.windows_processes())
 
-    def test_without_psutil_open_files_are_unknown_so_everything_is_kept(self):
-        with mock.patch.dict("sys.modules", {"psutil": None}):
-            self.assertIsNone(system.Usage.psutil_paths())
+    def test_open_files_come_from_a_helper_with_a_deadline_and_failure_means_unknown(self):
+        ok = system.Result(0, json.dumps(["C:\\a", 5, "C:\\b"]), "")
+        with mock.patch.object(system, "run", return_value=ok) as r:
+            self.assertEqual(system.Usage.psutil_paths(), ["C:\\a", "C:\\b"])
+            self.assertIn("timeout", r.call_args.kwargs)
+        for bad in (system.Result(124, "", "timeout"), system.Result(2, "", ""), system.Result(0, "nope", ""),
+                    system.Result(0, "[]", "")):
+            with mock.patch.object(system, "run", return_value=bad):
+                self.assertIsNone(system.Usage.psutil_paths())
         self.assertIsNone(system.Usage(None, ["x"]).in_use("C:/a"))
 
     def test_command_lines_with_backslashes_count_as_use(self):

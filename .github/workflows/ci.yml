@@ -21,8 +21,10 @@ jobs:
           python-version: ${{ matrix.python }}
       - run: python -m pip install .
       - name: platform diagnostics
+        timeout-minutes: 3
         run: python -c "from yardkeeper import system as s; u=s.Usage.collect(); print('paths', None if u.paths is None else len(u.paths), 'cmds', None if u.commands is None else len(u.commands), 'load', s.load_per_core(), 'free', s.free_bytes('.'))"
       - name: smoke (real commands)
+        timeout-minutes: 8
         shell: bash
         run: |
           export YARDKEEPER_HOME="$RUNNER_TEMP/yk-home"
