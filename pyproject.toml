@@ -3,7 +3,7 @@ requires = ["setuptools>=68"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "groundskeeper-dev"
+name = "yardkeeper"
 version = "0.1.0"
 description = "Keeps a developer machine healthy when many coding agents share it"
 requires-python = ">=3.11"
@@ -14,7 +14,7 @@ license-files = ["LICENSE", "NOTICE"]
 authors = [{name = "HrmVerse LLC"}]
 
 [project.scripts]
-groundskeeper = "groundskeeper.cli:main"
+yardkeeper = "yardkeeper.cli:main"
 
 [tool.setuptools]
-packages = ["groundskeeper"]
+packages = ["yardkeeper"]

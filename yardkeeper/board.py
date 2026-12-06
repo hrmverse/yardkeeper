@@ -129,7 +129,7 @@ def take(session_id):
             n["delivered"] = True
         if mine:
             write("notices.json", notices)
-    return [f"{PHRASES[n['code']]}. Details: groundskeeper show {n['item']}" for n in mine
+    return [f"{PHRASES[n['code']]}. Details: yardkeeper show {n['item']}" for n in mine
             if n.get("code") in PHRASES and re.fullmatch(r"[0-9a-f]{8}", str(n.get("item")))]
 
 

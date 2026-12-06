@@ -14,7 +14,7 @@ import unittest
 from contextlib import redirect_stdout
 from unittest import mock
 
-from groundskeeper import actions, analyze, approval, board, cli, config, gitinfo, policy, scan, system
+from yardkeeper import actions, analyze, approval, board, cli, config, gitinfo, policy, scan, system
 
 IDLE = system.Usage([], [])
 
@@ -46,7 +46,7 @@ class Base(unittest.TestCase):
     def setUp(self):
         self.tmp = os.path.realpath(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, self.tmp)
-        env = mock.patch.dict(os.environ, {"GROUNDSKEEPER_HOME": os.path.join(self.tmp, "state")})
+        env = mock.patch.dict(os.environ, {"YARDKEEPER_HOME": os.path.join(self.tmp, "state")})
         env.start()
         self.addCleanup(env.stop)
         scratch = mock.patch.object(scan, "scratch_folders", return_value=[])
@@ -500,13 +500,13 @@ class Board(Base):
                         cli.main(argv)
 
     def test_notes_and_errors_cannot_carry_terminal_escapes(self):
-        from groundskeeper import report
+        from yardkeeper import report
         snap = {"ts": time.time(), "free": 5 * 2**30, "total": 10 * 2**30, "load_per_core": 0.1, "sessions": [],
                 "items": [], "processes": [], "notes": ["kept /x\x1b[2J\x1b]0;pwned\x07"]}
         self.assertNotIn("\x1b", report.render(snap))
 
     def test_job_file_refuses_paths_the_scheduler_would_misread(self):
-        from groundskeeper import schedule
+        from yardkeeper import schedule
         with mock.patch.object(schedule, "home_dir", return_value='/tmp/a"b%h'):
             with self.assertRaises(ValueError):
                 schedule.files("linux")
@@ -532,18 +532,18 @@ if __name__ == "__main__":
 
 class McpServer(Base):
     def ask(self, method, params=None, mid=1):
-        from groundskeeper import mcp
+        from yardkeeper import mcp
         return mcp.handle({"jsonrpc": "2.0", "id": mid, "method": method, "params": params or {}})
 
     def test_handshake_and_tool_list_have_no_destructive_tool(self):
-        self.assertEqual(self.ask("initialize")["result"]["serverInfo"]["name"], "groundskeeper")
+        self.assertEqual(self.ask("initialize")["result"]["serverInfo"]["name"], "yardkeeper")
         names = {t["name"] for t in self.ask("tools/list")["result"]["tools"]}
         self.assertEqual(names, {"status", "items", "show", "notices", "claims", "claim", "release"})
         for bad in ("clean", "approve", "remove", "delete", "apply"):
             self.assertNotIn(bad, names)
 
     def test_unknown_tool_and_method_are_errors_and_notifications_get_no_reply(self):
-        from groundskeeper import mcp
+        from yardkeeper import mcp
         self.assertEqual(self.ask("tools/call", {"name": "approve"})["error"]["code"], -32602)
         self.assertEqual(self.ask("nope")["error"]["code"], -32601)
         self.assertIsNone(mcp.handle({"jsonrpc": "2.0", "method": "notifications/initialized"}))
@@ -563,7 +563,7 @@ class McpServer(Base):
         self.assertTrue(r["isError"])
 
     def test_claim_roundtrip_and_stdio_loop(self):
-        from groundskeeper import mcp
+        from yardkeeper import mcp
         p = os.path.join(self.tmp, "code", "wt")
         self.ask("tools/call", {"name": "claim", "arguments": {"path": p, "owner": "me", "why": "building"}})
         self.assertIn("me", self.ask("tools/call", {"name": "claims"})["result"]["content"][0]["text"])
@@ -583,23 +583,23 @@ class PluginPackage(unittest.TestCase):
             return json.load(fh)
 
     def test_manifest_points_at_files_that_exist_and_versions_agree(self):
-        from groundskeeper import __version__
+        from yardkeeper import __version__
         m = self.load(".claude-plugin/plugin.json")
         self.assertEqual(m["version"], __version__)
         for key in ("mcpServers", "hooks"):
             self.assertTrue(os.path.exists(os.path.join(self.ROOT, m[key])), key)
-        self.assertTrue(os.path.exists(os.path.join(self.ROOT, "skills", "groundskeeper", "SKILL.md")))
+        self.assertTrue(os.path.exists(os.path.join(self.ROOT, "skills", "yardkeeper", "SKILL.md")))
 
     def test_mcp_and_hook_commands_run_the_module_without_installation(self):
-        srv = self.load(".mcp.json")["mcpServers"]["groundskeeper"]
-        self.assertEqual(srv["args"], ["-P", "-m", "groundskeeper", "mcp"])
+        srv = self.load(".mcp.json")["mcpServers"]["yardkeeper"]
+        self.assertEqual(srv["args"], ["-P", "-m", "yardkeeper", "mcp"])
         self.assertEqual(srv["env"]["PYTHONPATH"], "${CLAUDE_PLUGIN_ROOT}")
         for ev in ("SessionStart", "UserPromptSubmit"):
             cmd = self.load("hooks/hooks.json")["hooks"][ev][0]["hooks"][0]["command"]
-            self.assertIn("-P -m groundskeeper hook", cmd)
+            self.assertIn("-P -m yardkeeper hook", cmd)
 
     def test_hook_never_breaks_the_agent_on_bad_input(self):
-        r = subprocess.run([sys.executable, "-P", "-m", "groundskeeper", "hook"], input="garbage", text=True,
+        r = subprocess.run([sys.executable, "-P", "-m", "yardkeeper", "hook"], input="garbage", text=True,
                            capture_output=True, cwd=self.ROOT, timeout=20,
                            env=dict(os.environ, PYTHONPATH=self.ROOT))
         self.assertEqual((r.returncode, r.stdout), (0, ""))
@@ -609,7 +609,7 @@ class Licence(unittest.TestCase):
     def test_every_source_file_carries_the_copyright_and_spdx_header(self):
         import glob
         root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-        files = glob.glob(os.path.join(root, "groundskeeper", "*.py")) + glob.glob(os.path.join(root, "tests", "*.py"))
+        files = glob.glob(os.path.join(root, "yardkeeper", "*.py")) + glob.glob(os.path.join(root, "tests", "*.py"))
         self.assertGreater(len(files), 10)
         for p in files:
             with open(p) as fh:

@@ -12,7 +12,7 @@ def real(p):
 
 
 def home_dir():
-    return real(os.environ.get("GROUNDSKEEPER_HOME", "~/.groundskeeper"))
+    return real(os.environ.get("YARDKEEPER_HOME", "~/.yardkeeper"))
 
 
 DEFAULT_PROTECTED = [
@@ -79,7 +79,7 @@ def load(path=None):
     return cfg
 
 
-SAMPLE = """# Groundskeeper configuration
+SAMPLE = """# Yardkeeper configuration
 roots = [{roots}]          # folders that hold your repositories
 protected = []             # extra paths that must never be touched
 idle_hours = 24

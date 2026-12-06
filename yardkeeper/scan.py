@@ -31,7 +31,7 @@ def derived_data_items(cfg, usage, claims):
 
 
 def process_findings(procs, gone_roots):
-    """Report only. Groundskeeper never signals a process."""
+    """Report only. Yardkeeper never signals a process."""
     out = []
     for p in procs or []:
         if p["cpu"] >= 90 and ("-" in p["etime"]):
