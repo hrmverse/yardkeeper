@@ -79,6 +79,35 @@ def hook(agent="claude"):
     return 0
 
 
+def start(roots):
+    """First run with no setup: find the repositories, save a safe config, show what Yardkeeper
+    sees and what to do next. Deletes nothing and installs nothing."""
+    roots = [config.real(r) for r in roots] or config.detect_roots()
+    if not roots:
+        print("I could not find a folder of repositories. Tell me where they are:\n"
+              "  yardkeeper start --root ~/path/to/your/repos")
+        return 1
+    path = os.path.join(config.home_dir(), "config.toml")
+    if os.path.exists(path):
+        print(f"Using your existing settings in {path}\n")
+        cfg = config.load()
+    else:
+        board.private_home()
+        safe_write(path, config.SAMPLE.format(roots=", ".join(json.dumps(r) for r in roots)))
+        print("Looking in: " + ", ".join(roots) + f"\n(saved to {path}; change it any time)\n")
+        cfg = config.load()
+    print("Scanning. This reads only, and can take a minute on a large machine...\n")
+    snap = scan(cfg)
+    board.write(LAST, snap)  # so `show <id>` works right away
+    print(report.render(snap))
+    print("Next steps (each one is optional):\n"
+          "  yardkeeper show <id>        why something is kept or offered\n"
+          "  yardkeeper schedule --write then the printed command: runs this report hourly in the background\n"
+          "  yardkeeper approve <id>     remove one reviewed item; asks for your account password\n"
+          "Nothing was removed and nothing was installed.")
+    return 0
+
+
 def integration_files(agent):
     """Files that connect an agent to Yardkeeper: {path: text}."""
     py = "py" if sys.platform == "win32" else "python3"
@@ -161,6 +190,8 @@ def main(argv=None):
     s.add_argument("--json", action="store_true")
     s.add_argument("--no-sizes", action="store_true")
     s.add_argument("--no-fetch", action="store_true")
+    st0 = sub.add_parser("start", help="first run with no setup: find repositories, show what it sees")
+    st0.add_argument("--root", action="append", default=[], help="a folder of repositories (default: detected)")
     sub.add_parser("tick", help="hourly run: scan, analyse, notify, report")
     sub.add_parser("clean", help="orphaned build folders").add_argument("--apply", action="store_true")
     a = sub.add_parser("approve", help="remove items you have reviewed (needs a terminal)")
@@ -188,6 +219,8 @@ def main(argv=None):
         return hook(args.agent)
     if args.cmd == "setup":
         return setup(args.agent, args.write)
+    if args.cmd == "start":
+        return start(args.root)
     if args.cmd == "mcp":
         from . import mcp
         return mcp.serve()
@@ -214,7 +247,7 @@ def main(argv=None):
 
     if args.cmd == "show":
         it = find([args.id])[0]
-        print(board.clean(json.dumps(it, ensure_ascii=False), 4000))
+        print(report.describe(it), end="")
         return 0
 
     cfg = config.load()
@@ -245,7 +278,11 @@ def main(argv=None):
                 print("kept", board.clean(it["path"]), "-", board.clean(exc))
         return 0
     if not cfg.roots:
-        raise SystemExit("no roots configured: yardkeeper init --root ~/code")
+        cfg.roots = config.detect_roots()  # nothing saved: look in the usual places, this run only
+        if not cfg.roots:
+            raise SystemExit("I could not find your repositories. Run: yardkeeper start --root ~/path/to/repos")
+        print("(no settings yet; looking in " + ", ".join(cfg.roots) + ". Run `yardkeeper start` to save them.)",
+              file=sys.stderr)
     if args.cmd == "scan":
         if args.no_fetch:
             cfg.fetch = False

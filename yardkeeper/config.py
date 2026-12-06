@@ -81,6 +81,26 @@ def load(path=None):
     return cfg
 
 
+CANDIDATE_ROOTS = ("projects", "code", "dev", "src", "work", "repos", "Developer", "workspace", "git",
+                    "Documents/GitHub", "Documents/code", "source/repos")
+
+
+def detect_roots(home=None):
+    """Folders under home that look like places repositories live: a candidate name that holds
+    at least one repository directly inside it. Nothing is read beyond one directory level."""
+    home = home or os.path.expanduser("~")
+    found = []
+    for name in CANDIDATE_ROOTS:
+        path = os.path.join(home, *name.split("/"))
+        try:
+            if os.path.isdir(path) and any(os.path.exists(os.path.join(e.path, ".git"))
+                                           for e in os.scandir(path) if e.is_dir(follow_symlinks=False)):
+                found.append(real(path))
+        except OSError:
+            continue
+    return found
+
+
 SAMPLE = """# Yardkeeper configuration
 roots = [{roots}]          # folders that hold your repositories
 protected = []             # extra paths that must never be touched

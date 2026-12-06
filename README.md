@@ -8,18 +8,25 @@ finished work.
 Status: v0.1, Apache-2.0. Tested on macOS, Linux and Windows in CI; Windows approval and
 Cursor integration are not yet checked on real machines.
 
-## Quick start (Python 3.11+, git; no other dependencies except psutil on Windows)
+## Try it in one minute
 
     git clone https://github.com/hrmverse/yardkeeper && cd yardkeeper
-    pip install -e .                      # or: python3 -m yardkeeper ...
-    yardkeeper init --root ~/code
-    yardkeeper scan                    # deletes nothing; fetches only if config says so
-    yardkeeper show <id>               # details of one item
-    yardkeeper tick                    # the hourly run: record, forecast, notify, report
-    yardkeeper clean                   # preview orphaned build folders; --apply removes them
-    yardkeeper approve <id>            # remove a reviewed item; asks you at a terminal
-    yardkeeper claim PATH --owner me --why "demo Friday"
-    yardkeeper schedule                # preview the hourly job; --write saves it
+    python3 -m yardkeeper start
+
+That finds your repositories, saves a safe starting config, and prints what Yardkeeper sees:
+how much you could reclaim, what is held back and why. It deletes nothing and installs nothing.
+(When the project is published you will also be able to run `pipx install yardkeeper` or
+`uvx yardkeeper start`.)
+
+Then, only if you want them:
+
+    yardkeeper show <id>               # one item in plain words
+    yardkeeper schedule --write        # hourly report in the background; prints the one command to start it
+    yardkeeper approve <id>            # remove one reviewed item; asks for your account password
+    yardkeeper claim PATH --owner me --why "demo Friday"   # keep a folder out of every cleanup
+    yardkeeper setup cursor            # connect Cursor (Claude Code: see the plugin section)
+
+Python 3.11 or newer and git are the only requirements (plus `psutil`, installed for you, on Windows).
 
 ## Safety promise
 

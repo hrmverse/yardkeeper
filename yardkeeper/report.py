@@ -8,12 +8,44 @@ from .system import norm
 
 
 def size(n):
-    return "?" if n is None else f"{n / GB:.1f} GB"
+    if n is None:
+        return "?"
+    return f"{n / GB:.1f} GB" if n >= GB else f"{n / 2**20:.0f} MB"
+
+
+def total(rows):
+    """Bytes in rows, counting a build folder inside a listed worktree once (with the worktree)."""
+    whole = [norm(i["path"]) + "/" for i in rows if i["kind"] == "worktree"]
+    return sum(i["bytes"] or 0 for i in rows if i["kind"] == "worktree" or not norm(i["path"]).startswith(tuple(whole)))
+
+
+MERGED = {"ancestor": "merged into its main branch", "content": "its changes are already in the main branch",
+          "empty": "no commits of its own yet"}
+
+
+def describe(it):
+    """One item in plain words: what it is, why it is kept or offered, what to do."""
+    tier = {1: "safe to remove (its project is gone)", 2: "ready for your approval", 0: "kept"}[it["tier"]]
+    L = [f"{it['kind']}  {clean(it['path'])}", f"  size     {size(it['bytes'])}", f"  status   {tier}"]
+    if it.get("branch"):
+        L.append(f"  branch   {clean(it['branch'])}: " + MERGED.get(it.get("merged"), "work not merged yet"))
+    if it.get("owner"):
+        L.append(f"  owner    {clean(it['owner'])} ({clean(it.get('owner_evidence', ''))})")
+    for b in it["blockers"]:
+        L.append(f"  kept because  {clean(b)}")
+    if it["tier"] == 2:
+        L.append(f"  to remove: yardkeeper approve {it['id']}   (asks for your account password)")
+    return "\n".join(L) + "\n"
 
 
 def render(snap, trend=None, grown=()):
     L = [f"Free {size(snap['free'])} of {size(snap['total'])} | load per core {snap['load_per_core']:.1f}"
          f" | agent sessions {len(snap['sessions'])}"]
+    safe = total([i for i in snap["items"] if i["tier"] == 1])
+    asks = total([i for i in snap["items"] if i["tier"] == 2])
+    if safe or asks:
+        L.append(f"You can reclaim {size(safe + asks)}: {size(safe)} safe to remove, {size(asks)} after your approval"
+                 " (nothing is removed without that)")
     if any("sizes not measured" in n for n in snap["notes"]):
         L.append("Sizes skipped: machine busy, sizes below may be missing or from the last measurement")
     if trend:
@@ -26,10 +58,7 @@ def render(snap, trend=None, grown=()):
     for title, tier in (("Safe to remove (orphaned and rebuildable)", 1), ("Ready for your approval", 2)):
         rows = sorted((i for i in snap["items"] if i["tier"] == tier), key=lambda i: -(i["bytes"] or 0))
         if rows:
-            whole = [norm(i["path"]) + "/" for i in rows if i["kind"] == "worktree"]
-            total = sum(i["bytes"] or 0 for i in rows
-                        if i["kind"] == "worktree" or not norm(i["path"]).startswith(tuple(whole)))
-            L += ["", f"{title}: {size(total)}"]
+            L += ["", f"{title}: {size(total(rows))}"]
             L += [f"  {i['id']}  {size(i['bytes'])}  {i['kind']}  {clean(i['path'])}" for i in rows[:20]]
             if len(rows) > 20:
                 L.append(f"  and {len(rows) - 20} smaller ones (scan --json lists all)")
