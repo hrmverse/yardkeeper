@@ -44,5 +44,9 @@ jobs:
           schtasks /Create /TN YardkeeperCI /XML "$env:RUNNER_TEMP\yk-sched\yardkeeper-task.xml" /F
           schtasks /Query /TN YardkeeperCI
           schtasks /Delete /TN YardkeeperCI /F
+      - name: Windows process probe coverage
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: python -m yardkeeper.winprobe | python -c "import json,sys; d=json.load(sys.stdin); print(d['unreadable'], d['unreadable_processes'])"
       - run: python -X faulthandler -m unittest discover -s tests -v
         timeout-minutes: 12
