@@ -25,6 +25,14 @@ MERGED = {"ancestor": "merged into its main branch", "content": "its changes are
 
 def describe(it):
     """One item in plain words: what it is, why it is kept or offered, what to do."""
+    if it["kind"] == "idle-process":
+        L = [f"idle server  {clean(it['program'], 40)}  pid {it['pid']}",
+             f"  idle     about {it['idle_hours']:g} hours, using {size(it['bytes'])} of memory"]
+        if it.get("owner"):
+            L.append(f"  owner    {clean(it['owner'])} (runs under its session)")
+        L.append("  Yardkeeper never stops programs. If you are sure it is not needed, check the pid first "
+                 f"(`ps -p {it['pid']}`), then: kill {it['pid']}")
+        return "\n".join(L) + "\n"
     tier = {1: "safe to remove (its project is gone)", 2: "ready for your approval", 0: "kept"}[it["tier"]]
     L = [f"{it['kind']}  {clean(it['path'])}", f"  size     {size(it['bytes'])}", f"  status   {tier}"]
     if it.get("branch"):
@@ -74,6 +82,11 @@ def render(snap, trend=None, grown=()):
                   f"{size(sum(i['bytes'] or 0 for i in scratch))} (scan --json lists them)"]
     if snap.get("why_busy"):
         L += ["", f"Busy: {clean(snap['why_busy'], 300)}"]
+    idle = sorted((i for i in snap["items"] if i["kind"] == "idle-process"), key=lambda i: -i["bytes"])
+    if idle:
+        L += ["", f"Idle servers (never stopped automatically): {len(idle)}, {size(sum(i['bytes'] for i in idle))} of memory"]
+        L += [f"  {i['id']}  {clean(i['program'], 40)}  idle ~{i['idle_hours']:g} h  {size(i['bytes'])}"
+              + (f"  [{clean(i['owner'])}]" if i["owner"] else "") for i in idle[:5]]
     t = snap.get("temp")
     if t and (t["scratch_bytes"] or t["top"]):
         L += ["", f"Temp folders: {size(t['scratch_bytes'] + t['other_bytes'])} "
