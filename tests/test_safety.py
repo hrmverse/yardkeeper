@@ -528,6 +528,19 @@ class Board(Base):
                 "items": [], "processes": [], "notes": ["kept /x\x1b[2J\x1b]0;pwned\x07"]}
         self.assertNotIn("\x1b", report.render(snap))
 
+    def test_report_collapses_scratch_and_says_when_sizes_were_skipped(self):
+        from yardkeeper import report
+        scratch = [{"id": f"s{n}", "kind": "agent-scratch", "path": f"/x/scratch{n}", "tier": 0, "bytes": 2**30,
+                    "owner": None, "blockers": ["scratch space"]} for n in range(30)]
+        snap = {"ts": time.time(), "free": 5 * 2**30, "total": 10 * 2**30, "load_per_core": 0.1, "sessions": [],
+                "items": scratch, "processes": [], "notes": ["machine is busy: sizes not measured this time"]}
+        out = report.render(snap)
+        self.assertIn("Sizes skipped: machine busy", out)
+        self.assertIn("30 folders, 30.0 GB", out)
+        self.assertNotIn("/x/scratch1", out)
+        snap["notes"] = []
+        self.assertNotIn("Sizes skipped", report.render(snap))
+
     def test_job_file_refuses_paths_the_scheduler_would_misread(self):
         from yardkeeper import schedule
         with mock.patch.object(schedule, "home_dir", return_value='/tmp/a"b%h'):
