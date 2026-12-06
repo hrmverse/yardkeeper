@@ -5,18 +5,22 @@
 import glob
 import os
 import re
+import tempfile
 import time
 
 from . import board, gitinfo, policy, sessions as agents
 from .config import real
-from .system import Usage, dir_size, free_bytes, load_per_core, processes, total_bytes
+from .system import Usage, dir_size, free_bytes, is_link, load_per_core, processes, total_bytes
 
 
 SESSION_DIR = re.compile(r"[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}")
 
 
 def scratch_folders():
-    for base in (f"/private/tmp/claude-{os.getuid()}", f"/tmp/claude-{os.getuid()}"):
+    uid = os.getuid() if hasattr(os, "getuid") else None
+    bases = ([f"/private/tmp/claude-{uid}", f"/tmp/claude-{uid}"] if uid is not None
+             else glob.glob(os.path.join(tempfile.gettempdir(), "claude*")))
+    for base in bases:
         if os.path.isdir(base):
             return sorted({real(p) for p in glob.glob(os.path.join(base, "*", "*"))
                            if os.path.isdir(p) and SESSION_DIR.fullmatch(os.path.basename(p))})
@@ -27,7 +31,7 @@ def derived_data_items(cfg, usage, claims):
     dd = real(cfg.derived_data)
     return [policy.derived_data_item(cfg, p, usage, claims)
             for p in sorted(glob.glob(os.path.join(dd, "*-*")))
-            if os.path.isdir(p) and not os.path.islink(p)]
+            if os.path.isdir(p) and not is_link(p)]
 
 
 def process_findings(procs, gone_roots):
@@ -45,7 +49,7 @@ def scan(cfg, sizes=True, usage=None):
     usage = usage or Usage.collect()
     claims = board.claims()
     procs = processes()
-    live = agents.claude_sessions(cfg.claude_dir) + agents.other_sessions(procs)
+    live = agents.all_sessions(cfg, procs)
     items, notes, gone = [], [], []
     if usage.paths is None:
         notes.append("process usage unavailable (is lsof installed?): everything is kept")

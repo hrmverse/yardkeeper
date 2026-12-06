@@ -16,7 +16,7 @@ import time
 
 from .config import real
 from .gitinfo import git, holds_keepsake
-from .system import inside, is_gone, modified_since, overlaps
+from .system import inside, is_gone, is_link, modified_since, overlaps
 
 
 def item_id(kind, path):
@@ -99,7 +99,7 @@ def build_output_item(cfg, repo, wt, rel, usage, claims, locked, sessions=()):
     why = []
     if locked:  # a lock protects everything inside, rebuildable or not
         why.append("its worktree is locked")
-    if os.path.islink(path) or real(path) != path or not os.path.isdir(path):
+    if is_link(path) or real(path) != path or not os.path.isdir(path):
         why.append("not a plain folder")
     elif git(wt, "check-ignore", "-q", "--", rel).rc != 0:
         why.append("not ignored by git")
@@ -131,7 +131,7 @@ def derived_data_item(cfg, path, usage, claims):
         gone = is_gone(project)
         if gone:  # the volume that held the project must be present, not merely unmounted
             top = os.path.dirname(project)
-            while top != "/" and not os.path.lexists(top):
+            while os.path.dirname(top) != top and not os.path.lexists(top):
                 top = os.path.dirname(top)
             if os.stat(top).st_dev != os.stat(os.path.dirname(path)).st_dev:
                 gone = None

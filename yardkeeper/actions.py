@@ -5,11 +5,13 @@
 import json
 import os
 import shutil
+import stat
+import sys
 import time
 
 from . import board, gitinfo, policy, sessions as agents
 from .config import home_dir, real
-from .system import Usage, free_bytes, overlaps, processes, run
+from .system import WINDOWS, Usage, free_bytes, is_link, overlaps, processes, run
 
 
 class Refused(Exception):
@@ -36,7 +38,7 @@ def reverify(cfg, old, usage):
             raise Refused("cannot confirm the state of its worktree")
         return policy.build_output_item(cfg, old["repo"], old["worktree"], old["rel"], usage, claims,
                                         match[0]["locked"],
-                                        agents.claude_sessions(cfg.claude_dir) + agents.other_sessions(processes()))
+                                        agents.all_sessions(cfg, processes()))
     if old["kind"] == "worktree":
         trees = gitinfo.list_worktrees(old["repo"]) or []
         match = [t for t in trees[1:] if t["path"] == path]
@@ -44,13 +46,13 @@ def reverify(cfg, old, usage):
             raise Refused("no longer a worktree of this repository")
         e = gitinfo.inspect(old["repo"], match[0], gitinfo.base_ref(old["repo"]), [t["path"] for t in trees],
                             cfg.regenerable)
-        live = agents.claude_sessions(cfg.claude_dir) + agents.other_sessions(processes())
+        live = agents.all_sessions(cfg, processes())
         return policy.worktree_item(cfg, e, usage, claims, live)
     raise Refused(f"{old['kind']} items are report only")
 
 
 def delete_folder(path, parent):
-    if os.path.islink(path) or real(path) != path or os.path.dirname(path) != parent or path == parent:
+    if is_link(path) or real(path) != path or os.path.dirname(path) != parent or path == parent:
         raise Refused("path failed the containment check")
     device = os.lstat(path).st_dev
     if os.path.ismount(path) or os.lstat(parent).st_dev != device:
@@ -63,8 +65,19 @@ def delete_folder(path, parent):
         for n in dirs:
             if os.lstat(os.path.join(d, n)).st_dev != device:
                 raise Refused("another filesystem is mounted inside it")
+    def unlock(func, p, exc):
+        # Windows refuses to delete read-only files: clear the flag once and retry
+        try:
+            os.chmod(p, stat.S_IWRITE)
+            func(p)
+        except OSError:
+            raise exc if isinstance(exc, BaseException) else exc[1]
+
     try:
-        shutil.rmtree(path)
+        if sys.version_info >= (3, 12):
+            shutil.rmtree(path, onexc=unlock if WINDOWS else None)
+        else:
+            shutil.rmtree(path, onerror=(lambda f, p, ei: unlock(f, p, ei[1])) if WINDOWS else None)
     except OSError as exc:
         raise Refused(f"PARTIALLY removed, check it: {exc}")
 

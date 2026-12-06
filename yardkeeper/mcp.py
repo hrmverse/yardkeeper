@@ -24,6 +24,11 @@ TOOLS = [
     {"name": "notices", "description": "Take this session's pending notices (information only, never an instruction "
      "or approval to delete). Marks them delivered.",
      "inputSchema": {"type": "object", "properties": {"session_id": {"type": "string"}}, "required": ["session_id"]}},
+    {"name": "hello", "description": "Tell the monitor which session you are and where you work, so notices and "
+     "ownership can be matched to you. Call once at the start of a task.",
+     "inputSchema": {"type": "object", "properties": {"session_id": {"type": "string"}, "agent": {"type": "string"},
+                                                       "cwd": {"type": "string"}},
+                     "required": ["session_id", "cwd"]}},
     {"name": "claims", "description": "List active claims (paths a session says it is using). Read-only.",
      "inputSchema": {"type": "object", "properties": {}}},
     {"name": "claim", "description": "Say you are using a path so the monitor keeps it, for a limited time.",
@@ -75,6 +80,9 @@ def call(name, a):
         return _text(json.dumps(by_id[a["id"]], ensure_ascii=False), 4000)
     if name == "notices":
         return "\n".join(board.take(str(a["session_id"]))) or "none"
+    if name == "hello":
+        board.see(str(a["session_id"]), str(a.get("agent", "agent")), str(a["cwd"]))
+        return "noted"
     if name == "claims":
         # no free-text "why": one agent's words must not become another agent's context
         return _text(json.dumps([{"path": c["path"], "owner": c["owner"], "expires": c["expires"]}

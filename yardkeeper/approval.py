@@ -23,8 +23,32 @@ class NotAPerson(Exception):
     pass
 
 
+def windows_logon(user, domain, password):
+    """True if Windows accepts this account password (nothing is stored)."""
+    import ctypes
+    token = ctypes.c_void_p()
+    ok = ctypes.windll.advapi32.LogonUserW(user, domain, password, 3, 0, ctypes.byref(token))  # network logon
+    if ok:
+        ctypes.windll.kernel32.CloseHandle(token)
+    return bool(ok)
+
+
+def prove_person_windows(isatty, ask=None, logon=windows_logon):
+    """Windows has no sudo: ask for the account password at the console and check it."""
+    import getpass
+    if not isatty():
+        raise NotAPerson("approval needs a person at a terminal")
+    ask = ask or (lambda: getpass.getpass("Enter your Windows account password to approve removals: "))
+    password = ask()
+    user, domain = getpass.getuser(), os.environ.get("USERDOMAIN", ".")
+    if not password or not logon(user, domain, password):
+        raise NotAPerson("password not accepted (an account with no password cannot approve removals)")
+
+
 def prove_person(run=subprocess.run, isatty=lambda: sys.stdin.isatty() and sys.stdout.isatty(),
                  sudo=SUDO):
+    if sys.platform == "win32":
+        return prove_person_windows(isatty)
     if not isatty():
         raise NotAPerson("approval needs a person at a terminal")
     if not os.path.exists(sudo):
