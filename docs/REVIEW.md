@@ -72,3 +72,18 @@ Limits that remain, by design or by the nature of one shared user account:
 - In a development checkout the hourly job runs code from a folder agents can write. Install it from a
   package for a stricter setup.
 - `merge-tree --write-tree` writes objects into the repository (needs git 2.38 or later; older gives "unknown", which keeps).
+
+## Third review (2026-12-06): Windows layer and Cursor/MCP, two independent read-only reviewers
+
+All findings fixed, each with a regression test; CI green on Linux, macOS and Windows.
+
+- Cursor/MCP: hooks run with `-P` and a 5 s timeout; `setup`/`schedule --write` refuse links and write all-or-none;
+  claim reasons no longer reach other agents; owner ids are not exposed over MCP; ids shorter than 16 characters
+  cannot own a path; claims and presence are bounded (a full board refuses newcomers, never forgets sessions);
+  the JSON-RPC loop survives bad input; logs rotate instead of growing forever.
+- Windows: approval reads the account from the process token; a process of the user's that cannot be inspected makes
+  the answer "unknown" (keep); removal renames the folder first (fails if anything holds it) and refuses junctions
+  inside; chmod never follows links; exe lookup ignores the current folder; short-name and trailing-dot spellings
+  compare equal; PowerShell output is UTF-8; job-file path checks cover `; ! '`.
+- Known limits: memory-mapped files are caught by the rename step, not by the probe; Claims are self-identified, so
+  one agent can release another's claim if it knows the owner string; same-user hostile code can still bypass the tool.
