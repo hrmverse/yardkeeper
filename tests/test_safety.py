@@ -569,6 +569,24 @@ class Board(Base):
         cfg = config.Config(roots=self.cfg.roots, temp_report=False)
         self.assertIsNone(scan.scan(cfg, sizes=True)["temp"])
 
+    def test_busy_attribution_groups_by_session_and_advice_is_read_only(self):
+        from yardkeeper import busy
+        procs = [{"pid": 10, "ppid": 1, "cpu": 5, "rss_kb": 100, "etime": "1", "command": "claude"},
+                 {"pid": 11, "ppid": 10, "cpu": 80, "rss_kb": 500, "etime": "1", "command": "/usr/bin/pytest -n 4"},
+                 {"pid": 12, "ppid": 11, "cpu": 60, "rss_kb": 500, "etime": "1", "command": "/usr/bin/python worker"},
+                 {"pid": 20, "ppid": 1, "cpu": 30, "rss_kb": 900, "etime": "1", "command": "/Applications/Xcode"}]
+        rows = busy.attribute(procs, [{"pid": 10, "name": "sess-a", "id": "x"}])
+        self.assertEqual((rows[0]["label"], rows[0]["kind"], rows[0]["count"]), ("sess-a", "session", 3))
+        self.assertEqual(rows[1]["label"], "Xcode")
+        self.assertIn("sess-a", busy.why_busy(rows, 9.0, 10))
+        self.assertEqual(busy.why_busy([], 9.0, 10), "")  # nothing to say when nothing is heavy
+        self.assertTrue(busy.advice(9.0, 1, 3.0)["busy"])
+        self.assertFalse(busy.advice(0.1, 10, 3.0)["busy"])
+        # a parent loop in the process table does not hang
+        loop = [{"pid": 1, "ppid": 2, "cpu": 50, "rss_kb": 1, "etime": "1", "command": "a"},
+                {"pid": 2, "ppid": 1, "cpu": 50, "rss_kb": 1, "etime": "1", "command": "b"}]
+        self.assertEqual(len(busy.attribute(loop, [])), 2)
+
     def test_review_fixes_for_cursor_and_mcp(self):
         from yardkeeper import mcp, sessions
         # integration files never import from the current folder and carry a timeout
@@ -720,7 +738,7 @@ class McpServer(Base):
     def test_handshake_and_tool_list_have_no_destructive_tool(self):
         self.assertEqual(self.ask("initialize")["result"]["serverInfo"]["name"], "yardkeeper")
         names = {t["name"] for t in self.ask("tools/list")["result"]["tools"]}
-        self.assertEqual(names, {"status", "items", "show", "notices", "hello", "claims", "claim", "release"})
+        self.assertEqual(names, {"status", "items", "show", "notices", "hello", "claims", "claim", "release", "busy"})
         for bad in ("clean", "approve", "remove", "delete", "apply"):
             self.assertNotIn(bad, names)
 

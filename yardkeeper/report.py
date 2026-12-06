@@ -72,6 +72,8 @@ def render(snap, trend=None, grown=()):
     if scratch:
         L += ["", f"Agent scratch space, always kept: {len(scratch)} folders, "
                   f"{size(sum(i['bytes'] or 0 for i in scratch))} (scan --json lists them)"]
+    if snap.get("why_busy"):
+        L += ["", f"Busy: {clean(snap['why_busy'], 300)}"]
     t = snap.get("temp")
     if t and (t["scratch_bytes"] or t["top"]):
         L += ["", f"Temp folders: {size(t['scratch_bytes'] + t['other_bytes'])} "
