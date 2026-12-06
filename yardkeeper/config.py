@@ -39,6 +39,8 @@ class Config:
     derived_data: str = "~/Library/Developer/Xcode/DerivedData"
     claude_dir: str = "~/.claude"
     min_output_mb: float = 100.0      # smaller build folders are not worth listing
+    temp_report: bool = True          # list what fills the temp folders (report only, nothing offered for removal)
+    temp_roots: list = field(default_factory=list)  # empty: /tmp and the system temp folder
     regenerable: list = field(default_factory=list)  # extra ignored names that can be rebuilt
     remove_commands: dict = field(default_factory=dict)  # repo path -> argv template
 

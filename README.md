@@ -39,6 +39,7 @@ Python 3.11 or newer and git are the only requirements (plus `psutil`, installed
 - A worktree with ignored files that cannot be rebuilt (`.env`, keys, release builds) is kept.
 - Repositories whose own git config would run programs are skipped. Roots should still only
   contain repositories you trust.
+- The temp folders (`/tmp`, the system temp folder) are listed in the report so you can see where space went; nothing in them is ever offered for removal. Switch off with `temp_report = false`.
 - Nothing is uploaded and there is no telemetry. Key files are never opened.
 
 ## Telling Claude Code sessions about finished work

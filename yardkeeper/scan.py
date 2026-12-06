@@ -27,6 +27,58 @@ def scratch_folders():
     return []
 
 
+def temp_roots(cfg):
+    names = cfg.temp_roots or ["/tmp", tempfile.gettempdir()]
+    out = []
+    for n in names:
+        r = real(n)
+        if os.path.isdir(r) and r not in out:
+            out.append(r)
+    return out
+
+
+def temp_report(cfg, cache, measure, scratch_bytes):
+    """Report only: the biggest entries in the temp folders, so a person can see where space
+    went. Nothing here is ever offered for removal; entries are other programs' files.
+    Links and entries owned by someone else are skipped, and the session scratch folders are
+    counted once, in their own line."""
+    me = os.getuid() if hasattr(os, "getuid") else None
+    rows, skipped = [], False
+    for root in temp_roots(cfg):
+        try:
+            entries = list(os.scandir(root))
+        except OSError:
+            continue
+        for e in entries[:2000]:
+            try:
+                st = e.stat(follow_symlinks=False)
+            except OSError:
+                continue
+            if e.is_symlink() or (me is not None and st.st_uid != me) or not (e.is_dir(follow_symlinks=False) or e.is_file(follow_symlinks=False)):
+                continue
+            if e.is_dir(follow_symlinks=False) and me is not None and e.name == f"claude-{me}":
+                continue
+            if e.is_dir(follow_symlinks=False):
+                old = cache.get(e.path)
+                if old and time.time() - old[1] < cfg.size_cache_hours * 3600:
+                    n = old[0]
+                elif measure:
+                    n = dir_size(e.path, timeout=20)
+                    if n is not None:
+                        cache[e.path] = [n, time.time()]
+                else:
+                    n = None
+                if n is None:
+                    skipped = True
+                    continue
+            else:
+                n = st.st_size
+            rows.append({"path": real(e.path), "bytes": n, "age_days": round(max(0, time.time() - st.st_mtime) / 86400, 1)})
+    rows.sort(key=lambda r: -r["bytes"])
+    return {"roots": temp_roots(cfg), "scratch_bytes": scratch_bytes, "other_bytes": sum(r["bytes"] for r in rows),
+            "top": rows[:8], "skipped": skipped}
+
+
 def derived_data_items(cfg, usage, claims):
     dd = real(cfg.derived_data)
     return [policy.derived_data_item(cfg, p, usage, claims)
@@ -96,11 +148,14 @@ def scan(cfg, sizes=True, usage=None):
             it["bytes"] = dir_size(it["path"])
             if it["bytes"] is not None:
                 cache[it["path"]] = [it["bytes"], time.time()]
+    temp = None
+    if cfg.temp_report and sizes:
+        temp = temp_report(cfg, cache, not busy, sum(i["bytes"] or 0 for i in items if i["kind"] == "agent-scratch"))
     if sizes:
         board.write("sizes.json", {p: v for p, v in cache.items() if os.path.isdir(p)})
     small = cfg.min_output_mb * 1024 * 1024
     items = [i for i in items if i["kind"] != "build-output" or i["bytes"] is None or i["bytes"] >= small]
     probe = real(cfg.roots[0]) if cfg.roots else os.path.expanduser("~")
     return {"ts": time.time(), "free": free_bytes(probe), "total": total_bytes(probe),
-            "load_per_core": load_per_core(), "sessions": live, "items": items, "notes": notes,
+            "load_per_core": load_per_core(), "sessions": live, "items": items, "notes": notes, "temp": temp,
             "processes": process_findings(procs, gone)}
