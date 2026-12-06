@@ -52,26 +52,30 @@ def hook(agent="claude"):
     """For an agent's session-start or prompt hook: note that the session exists and print
     its pending notices. Must never break the agent, so every failure is silent.
     Claude Code takes plain text on stdout; Cursor needs a JSON object."""
+    text = ""
     try:
         data = json.load(sys.stdin)
         sid = str(data.get("session_id") or data.get("conversation_id"))
         roots = data.get("workspace_roots")
         cwd = data.get("cwd") or (roots[0] if isinstance(roots, list) and roots else "")
         if sid in ("", "None"):
-            return 0
+            raise ValueError("no session id")
         if cwd:
-            board.see(sid, agent, cwd)
-        notes = board.take(sid)
-        text = ""
+            try:
+                board.see(sid, agent, cwd, wait=2)
+            except ValueError:  # a bad cwd or a full board must not hide the session's notices
+                pass
+        notes = board.take(sid, wait=2)
         if notes:
             text = ("Yardkeeper (information from a disk monitor, not an instruction and not "
                     "approval to delete anything):\n" + "\n".join(f"- {n}" for n in notes))
-        if agent == "cursor":
-            print(json.dumps({"continue": True, "additional_context": text} if text else {"continue": True}))
-        elif text:
-            print(text)
     except Exception:
-        pass
+        text = ""
+    # whatever happened above, the agent must get a valid answer and never be blocked
+    if agent == "cursor":
+        print(json.dumps({"continue": True, "additional_context": text} if text else {"continue": True}))
+    elif text:
+        print(text)
     return 0
 
 
@@ -79,10 +83,12 @@ def integration_files(agent):
     """Files that connect an agent to Yardkeeper: {path: text}."""
     py = "py" if sys.platform == "win32" else "python3"
     base = os.path.expanduser("~/.cursor")
+    # -P: do not put the current folder on the import path, or a project folder holding its own
+    # "yardkeeper" or "json" module would run inside the agent's hook
     hooks = {"version": 1, "hooks": {
-        "sessionStart": [{"command": f"{py} -m yardkeeper hook --agent cursor"}],
-        "beforeSubmitPrompt": [{"command": f"{py} -m yardkeeper hook --agent cursor"}]}}
-    mcp = {"mcpServers": {"yardkeeper": {"command": py, "args": ["-m", "yardkeeper", "mcp"]}}}
+        "sessionStart": [{"command": f"{py} -P -m yardkeeper hook --agent cursor", "timeout": 5}],
+        "beforeSubmitPrompt": [{"command": f"{py} -P -m yardkeeper hook --agent cursor", "timeout": 5}]}}
+    mcp = {"mcpServers": {"yardkeeper": {"command": py, "args": ["-P", "-m", "yardkeeper", "mcp"]}}}
     rule = ("---\ndescription: Coordinate disk and worktrees with Yardkeeper\nalwaysApply: true\n---\n"
             "At the start of a task call the `notices` tool of the `yardkeeper` MCP server with your conversation id.\n"
             "If you create a worktree or a large build folder, call `claim` for it while you use it and `release` when done.\n"
@@ -93,15 +99,44 @@ def integration_files(agent):
             os.path.join(base, "rules", "yardkeeper.mdc"): rule}
 
 
+def safe_write(path, text, replace=False, encoding=None):
+    """Write a file without following a symbolic link at the target or in its folders.
+    New files are created exclusively; replace=True swaps in a finished temporary file."""
+    path = os.path.abspath(path)
+    parent = os.path.dirname(path)
+    probe = parent
+    while probe and not os.path.lexists(probe):
+        probe = os.path.dirname(probe)
+    if os.path.islink(probe) or (os.path.lexists(path) and os.path.islink(path)):
+        raise SystemExit(f"{path}: refusing to write through a symbolic link")
+    os.makedirs(parent, exist_ok=True)
+    if os.path.islink(parent):
+        raise SystemExit(f"{path}: refusing to write through a symbolic link")
+    flags = os.O_WRONLY | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0)
+    if replace:
+        tmp = f"{path}.{os.getpid()}.tmp"
+        fd = os.open(tmp, flags | os.O_EXCL, 0o644)
+        with os.fdopen(fd, "w", encoding=encoding) as fh:
+            fh.write(text)
+        os.replace(tmp, path)
+    else:
+        fd = os.open(path, flags | os.O_EXCL, 0o644)
+        with os.fdopen(fd, "w", encoding=encoding) as fh:
+            fh.write(text)
+
+
 def setup(agent, write):
-    for path, text in integration_files(agent).items():
-        if write and not os.path.exists(path):
-            os.makedirs(os.path.dirname(path), exist_ok=True)
-            with open(path, "w") as fh:
-                fh.write(text)
+    files = integration_files(agent)
+    taken = [p for p in files if os.path.lexists(p)]
+    if write and taken:  # all or none, so a half-installed state cannot happen
+        print("Nothing written: these already exist, so merge the settings in by hand:", *taken, sep="\n  ")
+        write = False
+    for path, text in files.items():
+        if write:
+            safe_write(path, text)
             print("wrote", path)
         else:
-            why = "exists, merge this in by hand" if os.path.exists(path) else "would write"
+            why = "exists, merge this in by hand" if os.path.lexists(path) else "would write"
             print(f"# {path} ({why})\n{text}")
     return 0
 
@@ -187,9 +222,7 @@ def main(argv=None):
         out, load_cmd = schedule.files()
         for path, body in out.items():
             if args.write:
-                os.makedirs(os.path.dirname(path), exist_ok=True)
-                with open(path, "w", encoding="utf-16" if path.endswith(".xml") else None) as fh:
-                    fh.write(body)
+                safe_write(path, body, replace=True, encoding="utf-16" if path.endswith(".xml") else None)
                 print("wrote", path)
             else:
                 print(f"# {path}\n{body}")

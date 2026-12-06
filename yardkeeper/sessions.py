@@ -76,7 +76,7 @@ def other_sessions(procs):
 def owner_of(path, sessions, lock_reason=""):
     """(session, how) for the session responsible for a path, if there is evidence."""
     for s in sessions:
-        if s["id"] and f"/{s['id']}/" in norm(path) + "/":
+        if len(s["id"]) >= 16 and f"/{s['id']}/" in norm(path) + "/":
             return s, "created in its scratch folder"
     for s in sessions:
         if lock_reason and f"pid {s['pid']}" in lock_reason:

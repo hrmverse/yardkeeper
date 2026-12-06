@@ -50,6 +50,18 @@ def _text(s, limit):
     return FRAME + "".join(c if c.isprintable() or c == "\n" else "?" for c in str(s))[:limit]
 
 
+class UnknownTool(Exception):
+    pass
+
+
+MAX_LINE = 1_000_000
+HIDDEN = ("owner_id", "head", "repo", "lock_reason")  # ids that would let one agent act as another
+
+
+def _public(item):
+    return {k: v for k, v in item.items() if k not in HIDDEN}
+
+
 def _snap():
     snap = board.read(LAST, None)
     if not snap:
@@ -77,22 +89,26 @@ def call(name, a):
         by_id = {i["id"]: i for i in _snap()["items"]}
         if a["id"] not in by_id:
             raise ValueError("unknown id")
-        return _text(json.dumps(by_id[a["id"]], ensure_ascii=False), 4000)
+        return _text(json.dumps(_public(by_id[a["id"]]), ensure_ascii=False), 4000)
     if name == "notices":
-        return "\n".join(board.take(str(a["session_id"]))) or "none"
+        return "\n".join(board.take(str(a["session_id"]), wait=5)) or "none"
     if name == "hello":
-        board.see(str(a["session_id"]), str(a.get("agent", "agent")), str(a["cwd"]))
+        board.see(str(a["session_id"]), str(a.get("agent", "agent")), str(a["cwd"]), wait=5)
         return "noted"
     if name == "claims":
         # no free-text "why": one agent's words must not become another agent's context
         return _text(json.dumps([{"path": c["path"], "owner": c["owner"], "expires": c["expires"]}
                                  for c in board.claims()], indent=1), 20000)
     if name == "claim":
+        if not os.path.isabs(str(a["path"])):
+            raise ValueError("give an absolute path")
         board.claim(a["path"], a["owner"], a["why"], float(a.get("hours", 24)))
         return "claimed (at most %g hours)" % board.MAX_CLAIM_HOURS
     if name == "release":
+        if not os.path.isabs(str(a["path"])):
+            raise ValueError("give an absolute path")
         return "released" if board.release(a["path"], a["owner"]) else "no such claim"
-    raise KeyError(name)
+    raise UnknownTool(name)
 
 
 def handle(msg):
@@ -110,10 +126,10 @@ def handle(msg):
             p = msg.get("params") or {}
             try:
                 res = {"content": [{"type": "text", "text": call(p.get("name", ""), p.get("arguments") or {})}]}
-            except KeyError:
+            except UnknownTool:
                 return {"jsonrpc": "2.0", "id": mid, "error": {"code": -32602, "message": "unknown tool"}}
-            except Exception as exc:  # tool failures are results, not protocol errors
-                res = {"isError": True, "content": [{"type": "text", "text": board.clean(str(exc))}]}
+            except Exception as exc:  # tool failures (a missing argument too) are results, not protocol errors
+                res = {"isError": True, "content": [{"type": "text", "text": board.clean(repr(exc))}]}
         elif method == "ping":
             res = {}
         else:
@@ -123,17 +139,36 @@ def handle(msg):
     return {"jsonrpc": "2.0", "id": mid, "result": res}
 
 
+def _reply(line):
+    try:
+        msg = json.loads(line)
+    except (ValueError, RecursionError):  # bad JSON, bad UTF-8 or nesting too deep
+        return {"jsonrpc": "2.0", "id": None, "error": {"code": -32700, "message": "parse error"}}
+    if isinstance(msg, list):
+        return {"jsonrpc": "2.0", "id": None, "error": {"code": -32600, "message": "batches are not supported"}}
+    try:
+        return handle(msg) if isinstance(msg, dict) else None
+    except Exception as exc:  # one bad message must not end the server
+        return {"jsonrpc": "2.0", "id": None, "error": {"code": -32603, "message": board.clean(repr(exc))}}
+
+
 def serve(stdin=sys.stdin, stdout=sys.stdout):
-    for line in stdin:
-        line = line.strip()
+    try:
+        stdin.reconfigure(errors="replace")
+    except (AttributeError, ValueError):
+        pass
+    while True:
+        line = stdin.readline(MAX_LINE + 1)
         if not line:
+            return 0
+        if len(line) > MAX_LINE and not line.endswith("\n"):
+            while line and not line.endswith("\n"):  # drop the rest of an oversized message
+                line = stdin.readline(MAX_LINE)
+            reply = {"jsonrpc": "2.0", "id": None, "error": {"code": -32600, "message": "message too large"}}
+        elif not line.strip():
             continue
-        try:
-            msg = json.loads(line)
-            reply = handle(msg) if isinstance(msg, dict) else None
-        except json.JSONDecodeError:
-            reply = {"jsonrpc": "2.0", "id": None, "error": {"code": -32700, "message": "parse error"}}
+        else:
+            reply = _reply(line)
         if reply is not None:
             stdout.write(json.dumps(reply) + "\n")
             stdout.flush()
-    return 0

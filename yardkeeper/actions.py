@@ -19,9 +19,7 @@ class Refused(Exception):
 
 
 def audit(entry):
-    os.makedirs(home_dir(), mode=0o700, exist_ok=True)
-    with open(os.path.join(home_dir(), "audit.jsonl"), "a") as fh:
-        fh.write(json.dumps(dict(entry, ts=time.time())) + "\n")
+    board.append_line("audit.jsonl", json.dumps(dict(entry, ts=time.time())))
 
 
 def reverify(cfg, old, usage):
