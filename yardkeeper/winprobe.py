@@ -18,7 +18,7 @@ def main():
         import psutil
     except ImportError:
         return 2
-    paths, me, unreadable = [], os.getpid(), 0
+    paths, me, unreadable, who = [], os.getpid(), 0, []
     for p in psutil.process_iter():
         if p.pid == me:
             continue
@@ -42,8 +42,9 @@ def main():
             except (psutil.Error, OSError):
                 user = None  # protected system processes hide even their owner: not a user's process
             if user and not user.startswith(SYSTEM_ACCOUNTS):
-                unreadable += 1  # e.g. an elevated terminal of this user: it may sit in the folder
-    sys.stdout.write(json.dumps({"paths": [x for x in paths if isinstance(x, str) and x], "unreadable": unreadable}))
+                unreadable += 1
+                who.append(f"{p.name()}:{user}"[:80])  # e.g. an elevated terminal of this user: it may sit in the folder
+    sys.stdout.write(json.dumps({"paths": [x for x in paths if isinstance(x, str) and x], "unreadable": unreadable, "unreadable_processes": who[:20]}))
     return 0
 
 
