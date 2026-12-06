@@ -5,11 +5,12 @@ worktrees, build output and processes, works out what is safe to remove, shows w
 everything else is kept, and leaves short notices for the agent sessions that own
 finished work.
 
-Status: v0.1, local only. No licence yet, so not for distribution. The name has not been
-checked for availability. Exercised on macOS only; Linux needs `lsof` and is untested.
+Status: v0.1, Apache-2.0. Tested on macOS, Linux and Windows in CI; Windows approval and
+Cursor integration are not yet checked on real machines.
 
-## Quick start (Python 3.11+, git, lsof; no other dependencies)
+## Quick start (Python 3.11+, git; no other dependencies except psutil on Windows)
 
+    git clone https://github.com/hrmverse/yardkeeper && cd yardkeeper
     pip install -e .                      # or: python3 -m yardkeeper ...
     yardkeeper init --root ~/code
     yardkeeper scan                    # deletes nothing; fetches only if config says so

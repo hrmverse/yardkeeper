@@ -14,6 +14,8 @@ def size(n):
 def render(snap, trend=None, grown=()):
     L = [f"Free {size(snap['free'])} of {size(snap['total'])} | load per core {snap['load_per_core']:.1f}"
          f" | agent sessions {len(snap['sessions'])}"]
+    if any("sizes not measured" in n for n in snap["notes"]):
+        L.append("Sizes skipped: machine busy, sizes below may be missing or from the last measurement")
     if trend:
         eta = trend["hours_to_floor"]
         L.append(f"Trend {trend['gb_per_hour']:+.1f} GB/h" +
@@ -31,12 +33,16 @@ def render(snap, trend=None, grown=()):
             L += [f"  {i['id']}  {size(i['bytes'])}  {i['kind']}  {clean(i['path'])}" for i in rows[:20]]
             if len(rows) > 20:
                 L.append(f"  and {len(rows) - 20} smaller ones (scan --json lists all)")
-    held = sorted((i for i in snap["items"] if i["tier"] == 0 and i["kind"] in ("worktree", "agent-scratch")),
+    held = sorted((i for i in snap["items"] if i["tier"] == 0 and i["kind"] == "worktree"),
                   key=lambda i: -(i["bytes"] or 0))
+    scratch = [i for i in snap["items"] if i["tier"] == 0 and i["kind"] == "agent-scratch"]
     if held:
         L += ["", "Kept, and why:"]
         L += [f"  {size(i['bytes'])}  {clean(i['path'])}" + (f"  [{clean(i['owner'])}]" if i["owner"] else "") +
               f"\n      {clean('; '.join(i['blockers']))}" for i in held[:25]]
+    if scratch:
+        L += ["", f"Agent scratch space, always kept: {len(scratch)} folders, "
+                  f"{size(sum(i['bytes'] or 0 for i in scratch))} (scan --json lists them)"]
     if snap["processes"]:
         L += ["", "Processes worth a look (never stopped automatically):"]
         L += [f"  pid {p['pid']}  {p['finding']}  cpu {p['cpu']:.0f}%" for p in snap["processes"][:10]]
