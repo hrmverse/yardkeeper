@@ -595,6 +595,43 @@ class Board(Base):
         procs = [{"pid": 7, "command": '"C:/Program Files/Tools/Codex.EXE" --x'}]
         self.assertEqual([s["agent"] for s in sessions.other_sessions(procs)], ["codex"])
 
+    def test_first_run_needs_no_setup_and_small_sizes_are_readable(self):
+        from yardkeeper import report
+        self.assertEqual((report.size(None), report.size(5 * 2**20), report.size(3 * 2**30)), ("?", "5 MB", "3.0 GB"))
+        home = os.path.join(self.tmp, "h")
+        sh(os.path.join(self.tmp), "init", "-q")  # a repository directly inside a candidate folder
+        proj = os.path.join(home, "projects", "app")
+        os.makedirs(proj)
+        sh(proj, "init", "-q")
+        self.assertEqual(config.detect_roots(home), [os.path.realpath(os.path.join(home, "projects"))])
+        self.assertEqual(config.detect_roots(os.path.join(self.tmp, "empty")), [])
+        # start with no config saves a safe one, scans, deletes nothing
+        out = io.StringIO()
+        with redirect_stdout(out), mock.patch.object(cli, "scan", return_value={
+                "ts": time.time(), "free": 5 * 2**30, "total": 10 * 2**30, "load_per_core": 0.1, "sessions": [],
+                "items": [], "processes": [], "notes": []}):
+            self.assertEqual(cli.start([os.path.join(home, "projects")]), 0)
+        self.assertIn("Nothing was removed", out.getvalue())
+        self.assertIsNotNone(board.read("last_scan.json", None))  # `show <id>` works straight away
+        text = open(os.path.join(config.home_dir(), "config.toml")).read()
+        self.assertIn("auto_clean = false", text)
+        # no folder found: a clear instruction, not a stack trace
+        with redirect_stdout(io.StringIO()) as o, mock.patch.object(config, "detect_roots", return_value=[]):
+            shutil.rmtree(config.home_dir())
+            self.assertEqual(cli.start([]), 1)
+        self.assertIn("--root", o.getvalue())
+
+    def test_show_speaks_plainly(self):
+        from yardkeeper import report
+        it = {"id": "ab12cd34", "kind": "worktree", "path": "/x/app-wt", "tier": 2, "bytes": 2**30, "branch": "feat",
+              "merged": "ancestor", "owner": "claude-1a2b3c", "owner_evidence": "holds the lock", "blockers": []}
+        text = report.describe(it)
+        for want in ("ready for your approval", "merged into its main branch", "yardkeeper approve ab12cd34", "claude-1a2b3c"):
+            self.assertIn(want, text)
+        held = report.describe(dict(it, tier=0, merged="no", blockers=["a running process is using it"]))
+        self.assertIn("kept because  a running process", held)
+        self.assertNotIn("approve", held)
+
     def test_setup_and_schedule_never_write_through_links(self):
         target = os.path.join(self.tmp, "victim")
         link = os.path.join(self.tmp, "link.json")
