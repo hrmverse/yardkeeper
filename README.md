@@ -38,6 +38,29 @@ checked for availability. Exercised on macOS only; Linux needs `lsof` and is unt
 Add `yardkeeper hook` as a `UserPromptSubmit` hook in your Claude Code settings.
 Each session then receives only its own notices, marked as information rather than approval.
 
+## Supported systems and agents
+
+| | macOS | Linux | Windows |
+|---|---|---|---|
+| Reports, hourly job | yes (launchd) | yes (systemd) | yes (Task Scheduler) |
+| Open-file and process checks | `lsof`, `ps` | `lsof`, or `/proc` without it | `psutil` (installed with the package) |
+| Approval of removals | `sudo` password | `sudo` password | Windows account password |
+| Tested in CI | yes | yes | yes |
+
+Windows notes: `yardkeeper schedule --write` writes a Task Scheduler file, then run the `schtasks /Create ...`
+line it prints. Without `psutil` nothing can be said about open files, so everything is kept (report only).
+Machine load is not measured on Windows, so a busy machine is never detected. Test coverage on Windows is
+automated; the account-password check (`LogonUserW`) is covered by tests with the Windows call faked, so try
+`approve` once by hand on your machine.
+
+| Agent | Reports | Notices and ownership |
+|---|---|---|
+| Claude Code | yes | plugin: skill, MCP server, hook; sessions found from Claude's own session files |
+| Cursor | yes | `yardkeeper setup cursor --write` adds an MCP server entry, a rule and hooks under `~/.cursor`. Cursor's hook output does not always reach the model, so the rule also tells the agent to call the `notices` tool. |
+| Codex, aider, Gemini CLI, opencode, goose | yes | recognised as running processes only; they can use the MCP server |
+
+On Windows use `py -m yardkeeper mcp` as the MCP command in your agent's config.
+
 ## Approving removals
 
 Removal that needs a person (`yardkeeper approve <id>`, `clean --apply`) asks for your account

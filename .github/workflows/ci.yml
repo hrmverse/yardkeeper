@@ -22,5 +22,25 @@ jobs:
       - run: python -m pip install .
       - name: platform diagnostics
         run: python -c "from yardkeeper import system as s; u=s.Usage.collect(); print('paths', None if u.paths is None else len(u.paths), 'cmds', None if u.commands is None else len(u.commands), 'load', s.load_per_core(), 'free', s.free_bytes('.'))"
+      - name: smoke (real commands)
+        shell: bash
+        run: |
+          export YARDKEEPER_HOME="$RUNNER_TEMP/yk-home"
+          mkdir -p "$RUNNER_TEMP/code" && cd "$RUNNER_TEMP/code" && git init -q app && cd app
+          git -c user.email=a@b -c user.name=a commit -q --allow-empty -m init
+          python -m yardkeeper init --root "$RUNNER_TEMP/code"
+          python -m yardkeeper scan --no-fetch | head -5
+          python -m yardkeeper tick | head -3
+          echo '{"conversation_id":"ci-1","workspace_roots":["'"$RUNNER_TEMP"'/code/app"]}' | python -m yardkeeper hook --agent cursor
+          printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"tools/list"}' | python -m yardkeeper mcp | head -c 120
+      - name: Windows Task Scheduler accepts the generated job
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $env:YARDKEEPER_HOME = "$env:RUNNER_TEMP\yk-sched"
+          python -m yardkeeper schedule --write
+          schtasks /Create /TN YardkeeperCI /XML "$env:RUNNER_TEMP\yk-sched\yardkeeper-task.xml" /F
+          schtasks /Query /TN YardkeeperCI
+          schtasks /Delete /TN YardkeeperCI /F
       - run: python -X faulthandler -m unittest discover -s tests -v
         timeout-minutes: 12
