@@ -16,6 +16,9 @@ LAST = "last_scan.json"
 TOOLS = [
     {"name": "status", "description": "The latest hourly report: free space, trend, what is held and why. Read-only.",
      "inputSchema": {"type": "object", "properties": {}}},
+    {"name": "busy", "description": "Is the machine too busy to start something heavy (a build, a full test run)? "
+     "Advice only: it can be ignored, and it stops nothing. Read-only.",
+     "inputSchema": {"type": "object", "properties": {}}},
     {"name": "items", "description": "Worktrees, scratch folders and build output from the last scan, with size, "
      "owner session, tier and the reasons they are kept. Read-only.",
      "inputSchema": {"type": "object", "properties": {"kind": {"type": "string"}, "owner": {"type": "string"}}}},
@@ -76,6 +79,10 @@ def call(name, a):
             raise ValueError("no report yet: run `yardkeeper tick`")
         with open(path) as fh:
             return _text(fh.read(), 20000)
+    if name == "busy":
+        from . import busy
+        from .system import load_per_core
+        return _text(json.dumps(busy.advice(load_per_core(), os.cpu_count() or 1, config.load().max_load_per_core)), 2000)
     if name == "items":
         rows = []
         for i in _snap()["items"]:

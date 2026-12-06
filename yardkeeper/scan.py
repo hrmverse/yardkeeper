@@ -8,7 +8,7 @@ import re
 import tempfile
 import time
 
-from . import board, gitinfo, policy, sessions as agents
+from . import board, busy as busy_mod, gitinfo, policy, sessions as agents
 from .config import real
 from .system import Usage, dir_size, free_bytes, is_link, load_per_core, processes, total_bytes
 
@@ -158,4 +158,6 @@ def scan(cfg, sizes=True, usage=None):
     probe = real(cfg.roots[0]) if cfg.roots else os.path.expanduser("~")
     return {"ts": time.time(), "free": free_bytes(probe), "total": total_bytes(probe),
             "load_per_core": load_per_core(), "sessions": live, "items": items, "notes": notes, "temp": temp,
+            "why_busy": busy_mod.why_busy(busy_mod.attribute(procs, live), load_per_core(), os.cpu_count() or 1)
+            if load_per_core() > cfg.max_load_per_core else "",
             "processes": process_findings(procs, gone)}
