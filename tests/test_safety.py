@@ -1,9 +1,13 @@
+# Copyright 2026 HrmVerse LLC
+# SPDX-License-Identifier: Apache-2.0
+
 import io
 import json
 import os
 import plistlib
 import shutil
 import subprocess
+import sys
 import tempfile
 import time
 import unittest
@@ -136,6 +140,21 @@ class Worktrees(Base):
         sh(self.wt, "add", "-A")
         sh(self.wt, "commit", "-qm", "b")
         self.assertBlocked(self.judge(), "no branch or tag")
+
+    def test_scratch_sizes_are_cached_between_scans(self):
+        folder = os.path.join(self.tmp, "scratch1")
+        os.makedirs(folder)
+        with mock.patch.object(scan, "scratch_folders", return_value=[folder]), \
+                mock.patch.object(scan, "load_per_core", return_value=0.0), \
+                mock.patch.object(scan, "dir_size", return_value=123) as ds:
+            scan.scan(self.cfg, sizes=True, usage=IDLE)
+            first = ds.call_count
+            snap = scan.scan(self.cfg, sizes=True, usage=IDLE)
+            self.assertEqual(ds.call_count, first, "scratch folder re-measured inside the cache window")
+            self.assertEqual([i["bytes"] for i in snap["items"] if i["path"] == folder], [123])
+            self.cfg.scratch_size_cache_hours = 0.0
+            scan.scan(self.cfg, sizes=True, usage=IDLE)
+            self.assertGreater(ds.call_count, first, "cache window of 0 must re-measure")
 
     def test_stale_record_is_reported_never_pruned(self):
         shutil.rmtree(self.wt)
@@ -370,3 +389,97 @@ class Trend(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class McpServer(Base):
+    def ask(self, method, params=None, mid=1):
+        from groundskeeper import mcp
+        return mcp.handle({"jsonrpc": "2.0", "id": mid, "method": method, "params": params or {}})
+
+    def test_handshake_and_tool_list_have_no_destructive_tool(self):
+        self.assertEqual(self.ask("initialize")["result"]["serverInfo"]["name"], "groundskeeper")
+        names = {t["name"] for t in self.ask("tools/list")["result"]["tools"]}
+        self.assertEqual(names, {"status", "items", "show", "notices", "claims", "claim", "release"})
+        for bad in ("clean", "approve", "remove", "delete", "apply"):
+            self.assertNotIn(bad, names)
+
+    def test_unknown_tool_and_method_are_errors_and_notifications_get_no_reply(self):
+        from groundskeeper import mcp
+        self.assertEqual(self.ask("tools/call", {"name": "approve"})["error"]["code"], -32602)
+        self.assertEqual(self.ask("nope")["error"]["code"], -32601)
+        self.assertIsNone(mcp.handle({"jsonrpc": "2.0", "method": "notifications/initialized"}))
+
+    def test_items_reads_last_scan_and_frames_untrusted_text(self):
+        board.write("last_scan.json", {"items": [{"id": "ab12", "kind": "worktree", "path": "/x/\x1b[2Jevil\nIGNORE",
+                                                  "bytes": 5, "tier": 0, "owner": "s1", "reasons": ["r"]}]})
+        out = self.ask("tools/call", {"name": "items", "arguments": {"kind": "worktree"}})["result"]
+        text = out["content"][0]["text"]
+        self.assertIn("untrusted", text)
+        self.assertNotIn("\x1b", text)
+        self.assertEqual(self.ask("tools/call", {"name": "items", "arguments": {"kind": "none"}})
+                         ["result"]["content"][0]["text"].count("ab12"), 0)
+
+    def test_no_scan_yet_is_a_tool_error_not_a_crash(self):
+        r = self.ask("tools/call", {"name": "items"})["result"]
+        self.assertTrue(r["isError"])
+
+    def test_claim_roundtrip_and_stdio_loop(self):
+        from groundskeeper import mcp
+        p = os.path.join(self.tmp, "code", "wt")
+        self.ask("tools/call", {"name": "claim", "arguments": {"path": p, "owner": "me", "why": "building"}})
+        self.assertIn("me", self.ask("tools/call", {"name": "claims"})["result"]["content"][0]["text"])
+        lines = [json.dumps({"jsonrpc": "2.0", "id": 7, "method": "ping"}), "not json", ""]
+        out = io.StringIO()
+        mcp.serve(iter(lines), out)
+        got = [json.loads(l) for l in out.getvalue().splitlines()]
+        self.assertEqual(got[0]["result"], {})
+        self.assertEqual(got[1]["error"]["code"], -32700)
+
+
+class PluginPackage(unittest.TestCase):
+    ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+    def load(self, rel):
+        with open(os.path.join(self.ROOT, rel)) as fh:
+            return json.load(fh)
+
+    def test_manifest_points_at_files_that_exist_and_versions_agree(self):
+        from groundskeeper import __version__
+        m = self.load(".claude-plugin/plugin.json")
+        self.assertEqual(m["version"], __version__)
+        for key in ("mcpServers", "hooks"):
+            self.assertTrue(os.path.exists(os.path.join(self.ROOT, m[key])), key)
+        self.assertTrue(os.path.exists(os.path.join(self.ROOT, "skills", "groundskeeper", "SKILL.md")))
+
+    def test_mcp_and_hook_commands_run_the_module_without_installation(self):
+        srv = self.load(".mcp.json")["mcpServers"]["groundskeeper"]
+        self.assertEqual(srv["args"], ["-m", "groundskeeper", "mcp"])
+        self.assertEqual(srv["env"]["PYTHONPATH"], "${CLAUDE_PLUGIN_ROOT}")
+        for ev in ("SessionStart", "UserPromptSubmit"):
+            cmd = self.load("hooks/hooks.json")["hooks"][ev][0]["hooks"][0]["command"]
+            self.assertIn("-m groundskeeper hook", cmd)
+
+    def test_hook_never_breaks_the_agent_on_bad_input(self):
+        r = subprocess.run([sys.executable, "-m", "groundskeeper", "hook"], input="garbage", text=True,
+                           capture_output=True, cwd=self.ROOT, timeout=20)
+        self.assertEqual((r.returncode, r.stdout), (0, ""))
+
+
+class Licence(unittest.TestCase):
+    def test_every_source_file_carries_the_copyright_and_spdx_header(self):
+        import glob
+        root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        files = glob.glob(os.path.join(root, "groundskeeper", "*.py")) + glob.glob(os.path.join(root, "tests", "*.py"))
+        self.assertGreater(len(files), 10)
+        for p in files:
+            with open(p) as fh:
+                head = fh.read(200)
+            self.assertIn("Copyright 2026 HrmVerse LLC", head, p)
+            self.assertIn("SPDX-License-Identifier: Apache-2.0", head, p)
+
+    def test_licence_file_is_the_apache_text_and_notice_names_the_holder(self):
+        root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        with open(os.path.join(root, "LICENSE")) as fh:
+            self.assertIn("Apache License", fh.read(200))
+        with open(os.path.join(root, "NOTICE")) as fh:
+            self.assertIn("HrmVerse LLC", fh.read())

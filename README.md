@@ -38,8 +38,25 @@ checked for availability. Exercised on macOS only; Linux needs `lsof` and is unt
 Add `groundskeeper hook` as a `UserPromptSubmit` hook in your Claude Code settings.
 Each session then receives only its own notices, marked as information rather than approval.
 
+## MCP server
+
+`groundskeeper mcp` speaks MCP over stdio. Tools: `status`, `items`, `show`, `notices`, `claims`,
+`claim`, `release`. It has no tool that deletes or approves; removal stays with a person
+(`groundskeeper approve`, at a terminal). Everything it returns is framed as untrusted data.
+
+## Claude Code plugin
+
+This folder is also a plugin: skill, MCP server and the notice hook (`SessionStart` and
+`UserPromptSubmit`). Installing it turns the hook on, so install it only when you want sessions
+to receive notices. Nothing in it deletes anything. Try it without installing:
+`claude --plugin-dir /path/to/groundskeeper`.
+
 ## Smart mode
 
-`skill/SKILL.md` teaches an agent to run the hourly round: read the report, judge the
+`skills/groundskeeper/SKILL.md` teaches an agent to run the hourly round: read the report, judge the
 unclear cases, ask the owning sessions, and bring decisions to you. The agent advises;
 only the rules in `groundskeeper/policy.py` decide what is deletable.
+
+## Licence
+
+Apache License 2.0 (see `LICENSE`). Copyright 2026 HrmVerse LLC.

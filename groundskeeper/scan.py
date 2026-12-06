@@ -1,3 +1,6 @@
+# Copyright 2026 HrmVerse LLC
+# SPDX-License-Identifier: Apache-2.0
+
 """One read-only pass over the machine."""
 import glob
 import os
@@ -82,7 +85,8 @@ def scan(cfg, sizes=True, usage=None):
         if not sizes or not os.path.isdir(it["path"]):
             continue
         old = cache.get(it["path"])
-        if old and it["kind"] != "agent-scratch" and time.time() - old[1] < cfg.size_cache_hours * 3600:
+        ttl = (cfg.scratch_size_cache_hours if it["kind"] == "agent-scratch" else cfg.size_cache_hours) * 3600
+        if old and time.time() - old[1] < ttl:
             it["bytes"] = old[0]
         elif not busy:
             it["bytes"] = dir_size(it["path"])

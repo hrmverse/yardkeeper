@@ -1,3 +1,6 @@
+# Copyright 2026 HrmVerse LLC
+# SPDX-License-Identifier: Apache-2.0
+
 """Configuration and state locations. Everything stays on this machine."""
 import os
 import tomllib
@@ -29,7 +32,8 @@ class Config:
     fetch: bool = False               # network access and repository transport settings: opt in
     remind_every_hours: float = 4.0
     max_load_per_core: float = 3.0    # skip size measurements above this
-    size_cache_hours: float = 6.0     # reuse measured sizes (scratch folders are always measured)
+    size_cache_hours: float = 6.0     # reuse measured sizes
+    scratch_size_cache_hours: float = 3.0  # session scratch folders (display-only sizes, never acted on)
     derived_data: str = "~/Library/Developer/Xcode/DerivedData"
     claude_dir: str = "~/.claude"
     min_output_mb: float = 100.0      # smaller build folders are not worth listing

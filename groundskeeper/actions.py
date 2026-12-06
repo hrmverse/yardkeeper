@@ -1,3 +1,6 @@
+# Copyright 2026 HrmVerse LLC
+# SPDX-License-Identifier: Apache-2.0
+
 """Deletion. Evidence is gathered again immediately before acting."""
 import json
 import os

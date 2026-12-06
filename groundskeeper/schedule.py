@@ -1,3 +1,6 @@
+# Copyright 2026 HrmVerse LLC
+# SPDX-License-Identifier: Apache-2.0
+
 """Hourly scheduling. Writes the job file; loading it is left to the person."""
 import os
 import plistlib

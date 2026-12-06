@@ -1,3 +1,6 @@
+# Copyright 2026 HrmVerse LLC
+# SPDX-License-Identifier: Apache-2.0
+
 """Facts about the machine. Anything that cannot be established returns None,
 and None is never treated as "safe"."""
 import bisect

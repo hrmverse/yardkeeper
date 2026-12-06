@@ -1,3 +1,6 @@
+# Copyright 2026 HrmVerse LLC
+# SPDX-License-Identifier: Apache-2.0
+
 """The only place that decides what may be deleted. Deterministic, and every
 unknown counts against deletion. No model output reaches this module.
 
