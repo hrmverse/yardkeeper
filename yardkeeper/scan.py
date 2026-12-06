@@ -131,11 +131,17 @@ def scan(cfg, sizes=True, usage=None):
     items += derived_data_items(cfg, usage, claims)
     for p in scratch_folders():
         items.append(policy.item("agent-scratch", p, 0, ["scratch space: only its session knows what matters"]))
+    for f in busy_mod.idle_servers(procs, live):
+        it = policy.item("idle-process", f"pid {f['pid']}", 0, ["a long-idle program: only a person or its session may stop it"])
+        it.update(f, bytes=f["rss_kb"] * 1024, owner_evidence="runs under its session" if f["owner"] else "")
+        items.append(it)
     busy = load_per_core() > cfg.max_load_per_core
     if busy:
         notes.append("machine is busy: sizes not measured this time")
     cache = board.read("sizes.json", {})
     for it in items:
+        if it["kind"] == "idle-process":
+            continue
         s, how = agents.owner_of(it["path"], live, it.get("lock_reason", ""))
         it["owner"], it["owner_id"], it["owner_evidence"] = (s["name"], s["id"], how) if s else ("", "", "")
         if not sizes or not os.path.isdir(it["path"]):

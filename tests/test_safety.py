@@ -587,6 +587,29 @@ class Board(Base):
                 {"pid": 2, "ppid": 1, "cpu": 50, "rss_kb": 1, "etime": "1", "command": "b"}]
         self.assertEqual(len(busy.attribute(loop, [])), 2)
 
+    def test_idle_servers_are_reported_only_and_owner_notified_with_fixed_words(self):
+        from yardkeeper import busy, report
+        base = {"ppid": 1, "cpu": 0.0, "rss_kb": 200 * 1024}
+        procs = [dict(base, pid=10, ppid=1, etime="2-01:00:00", command="claude"),
+                 dict(base, pid=11, ppid=10, etime="09:10:00", command="node /x/node_modules/.bin/vite"),
+                 dict(base, pid=12, ppid=1, etime="09:10:00", command="/usr/bin/python -m http.server 8000"),
+                 dict(base, pid=13, ppid=10, etime="00:10:00", command="node vite"),      # too young
+                 dict(base, pid=14, ppid=10, etime="09:10:00", command="node vite", cpu=40.0),  # busy
+                 dict(base, pid=15, ppid=10, etime="09:10:00", command="node build.js")]  # not a server
+        found = busy.idle_servers(procs, [{"pid": 10, "name": "sess-a", "id": "a" * 20}], me=-1)
+        self.assertEqual(sorted(f["pid"] for f in found), [11, 12])
+        mine = next(f for f in found if f["pid"] == 11)
+        self.assertEqual(mine["owner_id"], "a" * 20)
+        self.assertEqual(next(f for f in found if f["pid"] == 12)["owner_id"], "")  # parentless: nobody notified
+        self.assertEqual(busy.etime_hours("1-02:03:04"), 26 + 3 / 60 + 4 / 3600)
+        self.assertIsNone(busy.etime_hours("garbage"))
+        it = {"kind": "idle-process", "program": "vite", "pid": 11, "idle_hours": 9.2, "bytes": 2**28, "owner": "sess-a"}
+        text = report.describe(it)
+        self.assertIn("never stops programs", text)
+        self.assertNotIn("/x/node_modules", text)  # the command line is never shown
+        board.post("a" * 20, mine["id"], "idle", 1)
+        self.assertEqual(board.take("a" * 20), [f"{board.PHRASES['idle']}. Details: yardkeeper show {mine['id']}"])
+
     def test_review_fixes_for_cursor_and_mcp(self):
         from yardkeeper import mcp, sessions
         # integration files never import from the current folder and carry a timeout
