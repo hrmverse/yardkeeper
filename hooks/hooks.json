@@ -1,6 +1,6 @@
 {
   "hooks": {
-    "SessionStart": [{"hooks": [{"type": "command", "command": "PYTHONPATH=\"${CLAUDE_PLUGIN_ROOT}\" python3 -P -m yardkeeper hook", "timeout": 5}]}],
-    "UserPromptSubmit": [{"hooks": [{"type": "command", "command": "PYTHONPATH=\"${CLAUDE_PLUGIN_ROOT}\" python3 -P -m yardkeeper hook", "timeout": 5}]}]
+    "SessionStart": [{"hooks": [{"type": "command", "command": "PYTHONPATH=\"${CLAUDE_PLUGIN_ROOT}\" sh -c 'python3 -P -m yardkeeper hook || python -P -m yardkeeper hook'", "timeout": 5}]}],
+    "UserPromptSubmit": [{"hooks": [{"type": "command", "command": "PYTHONPATH=\"${CLAUDE_PLUGIN_ROOT}\" sh -c 'python3 -P -m yardkeeper hook || python -P -m yardkeeper hook'", "timeout": 5}]}]
   }
 }

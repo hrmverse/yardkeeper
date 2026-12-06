@@ -4,7 +4,6 @@
 """The coordination board: claims that protect paths, and notices to sessions.
 Plain files, so any agent or script can take part."""
 import contextlib
-import fcntl
 import json
 import os
 import re
@@ -14,6 +13,23 @@ from .config import home_dir, real
 
 
 MAX_CLAIM_HOURS = 72.0
+
+if os.name == "nt":
+    import msvcrt
+
+    def try_lock(fh):
+        fh.write(" ")
+        fh.flush()
+        fh.seek(0)
+        try:
+            msvcrt.locking(fh.fileno(), msvcrt.LK_NBLCK, 1)
+        except OSError as exc:  # held by someone else
+            raise BlockingIOError(str(exc))
+else:
+    import fcntl
+
+    def try_lock(fh):
+        fcntl.flock(fh, fcntl.LOCK_EX | fcntl.LOCK_NB)
 
 
 def private_home():
@@ -29,9 +45,9 @@ def locked(name="board", wait=30.0):
         deadline = time.monotonic() + wait
         while True:
             try:
-                fcntl.flock(fh, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                try_lock(fh)
                 break
-            except BlockingIOError:
+            except (BlockingIOError, PermissionError):
                 if time.monotonic() > deadline:
                     raise TimeoutError(f"{name} is locked by another process")
                 time.sleep(0.05)
@@ -75,7 +91,8 @@ def claims(strict=False):
 
 def claim(path, owner, why, hours):
     path = real(path)
-    if path in ("/", "/Users", "/home", os.path.expanduser("~")) or not os.path.isabs(path):
+    if (path in ("/", "/Users", "/home", os.path.expanduser("~")) or os.path.dirname(path) == path
+            or not os.path.isabs(path)):
         raise ValueError("a claim must name a specific folder, not a whole home or the root")
     hours = max(0.0, min(float(hours), MAX_CLAIM_HOURS))
     with locked("claims"):
@@ -92,6 +109,24 @@ def release(path, owner):
         kept = [c for c in before if not (c["path"] == path and c["owner"] == owner)]
         write("claims.json", kept)
     return len(before) - len(kept)
+
+
+def see(session_id, agent, cwd, now=None):
+    """Record that a session exists and where it works. Bounded, and only ever read as
+    evidence of presence."""
+    now = now or time.time()
+    sid = clean(session_id, 80)
+    with locked("presence"):
+        try:
+            rows = read("presence.json", {})
+        except ValueError:
+            rows = {}
+        rows = {k: v for k, v in (rows.items() if isinstance(rows, dict) else [])
+                if isinstance(v, dict) and isinstance(v.get("seen"), (int, float)) and now - v["seen"] < 86400}
+        rows[sid] = {"agent": clean(agent, 30), "cwd": clean(cwd, 400), "seen": now}
+        for k in sorted(rows, key=lambda k: rows[k]["seen"])[:-200]:
+            del rows[k]
+        write("presence.json", rows)
 
 
 def clean(text, limit=300):

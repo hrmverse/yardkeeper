@@ -6,11 +6,11 @@ import os
 import time
 
 from .config import real
-from .system import is_gone, run, within
+from .system import is_gone, is_link, run, within
 
 # Never let inspecting a repository run its hooks or monitors, take optional locks,
 # or trigger automatic maintenance (which can prune worktree records).
-GIT = ["git", "-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null",
+GIT = ["git", "-c", "core.fsmonitor=false", "-c", "core.hooksPath=" + os.devnull,
        "-c", "gc.auto=0", "-c", "maintenance.auto=false", "-c", "protocol.ext.allow=never",
        "--no-optional-locks"]
 
@@ -221,7 +221,7 @@ def ignored_entries(wt, extra=()):
             continue
         rel = entry[3:].rstrip("/")
         full = os.path.join(wt, rel)
-        if os.path.islink(full):
+        if is_link(full):
             continue  # removing a link loses nothing
         name = os.path.basename(rel)
         if name in REGENERABLE or name in extra or name.endswith(".pyc"):

@@ -4,6 +4,7 @@
 """Facts about the machine. Anything that cannot be established returns None,
 and None is never treated as "safe"."""
 import bisect
+import json
 import os
 import re
 import shutil
@@ -38,14 +39,44 @@ def run(args, timeout=30, cwd=None):
     return Result(p.returncode, p.stdout, p.stderr)
 
 
+WINDOWS = sys.platform == "win32"
+
+
+def norm(path):
+    """Forward slashes and no long-path prefix on Windows, so every comparison below can
+    split on "/". Elsewhere a backslash is an ordinary file-name character, so leave it."""
+    path = str(path)
+    if WINDOWS:
+        for prefix in ("\\\\?\\UNC\\", "\\\\?\\"):
+            if path.startswith(prefix):
+                path = ("\\\\" if "UNC" in prefix else "") + path[len(prefix):]
+                break
+        path = path.replace("\\", "/")
+    return path
+
+
+def is_link(path):
+    """Symlink, or on Windows a junction or any other reparse point: following one
+    while deleting could remove something outside the folder."""
+    if os.path.islink(path):
+        return True
+    if WINDOWS:
+        try:
+            return bool(os.lstat(path).st_file_attributes & 0x400)  # FILE_ATTRIBUTE_REPARSE_POINT
+        except (OSError, AttributeError):
+            return False
+    return False
+
+
 def within(path, parent):
+    path, parent = norm(path), norm(parent)
     return path == parent or path.startswith(parent.rstrip("/") + "/")
 
 
 def key(path):
     """Comparison form for protection checks. macOS volumes usually ignore case and
     Unicode normalisation, so compare that way everywhere: over-protecting is safe."""
-    return unicodedata.normalize("NFC", path).casefold()
+    return unicodedata.normalize("NFC", norm(path)).casefold()
 
 
 def overlaps(a, b):
@@ -68,6 +99,11 @@ def is_gone(path):
     """True only on a definite "does not exist"; None if we cannot tell."""
     if not os.path.isabs(path):
         return None
+    if WINDOWS:
+        drive = os.path.splitdrive(path)[0]
+        if drive and not os.path.exists(drive + "\\"):
+            return None  # drive not present right now (removable or network)
+    path = norm(path)
     parts = path.split("/")
     if len(parts) > 2 and parts[1] == "Volumes" and not os.path.ismount("/".join(parts[:3])):
         return None  # unplugged drive
@@ -91,7 +127,31 @@ def total_bytes(path):
 
 
 def load_per_core():
-    return os.getloadavg()[0] / (os.cpu_count() or 1)
+    try:
+        return os.getloadavg()[0] / (os.cpu_count() or 1)
+    except (AttributeError, OSError):  # Windows has no load average: never report "busy"
+        return 0.0
+
+
+def pid_alive(pid):
+    """Is a process with this id running? (os.kill(pid, 0) is NOT a probe on Windows:
+    signal 0 is CTRL_C_EVENT there.)"""
+    if sys.platform == "win32":
+        import ctypes
+        handle = ctypes.windll.kernel32.OpenProcess(0x1000, False, int(pid))  # QUERY_LIMITED_INFORMATION
+        if not handle:
+            return ctypes.GetLastError() == 5  # access denied: it exists
+        code = ctypes.c_ulong()
+        ok = ctypes.windll.kernel32.GetExitCodeProcess(handle, ctypes.byref(code))
+        ctypes.windll.kernel32.CloseHandle(handle)
+        return bool(ok) and code.value == 259  # STILL_ACTIVE
+    try:
+        os.kill(int(pid), 0)
+    except PermissionError:
+        return True
+    except (OSError, ValueError):
+        return False
+    return True
 
 
 def proc_processes(root="/proc"):
@@ -114,7 +174,30 @@ def proc_processes(root="/proc"):
     return rows or None
 
 
+def windows_processes():
+    """Process list through PowerShell's CIM. CPU and memory are not measured (0)."""
+    cmd = ("Get-CimInstance Win32_Process | Select-Object ProcessId,ParentProcessId,CommandLine,Name "
+           "| ConvertTo-Json -Compress")
+    r = run(["powershell", "-NoProfile", "-NonInteractive", "-Command", cmd], timeout=60)
+    if r.rc != 0 or not r.out.strip():
+        return None
+    try:
+        data = json.loads(r.out)
+    except ValueError:
+        return None
+    rows = []
+    for p in data if isinstance(data, list) else [data]:
+        try:
+            rows.append({"pid": int(p["ProcessId"]), "ppid": int(p["ParentProcessId"]), "cpu": 0.0, "rss_kb": 0,
+                         "etime": "", "command": str(p.get("CommandLine") or p.get("Name") or "")})
+        except (KeyError, TypeError, ValueError):
+            continue
+    return rows or None
+
+
 def processes():
+    if WINDOWS:
+        return windows_processes()
     r = run(["ps", "-axo", "pid=,ppid=,pcpu=,rss=,etime=,command="])
     if r.rc == 127 and sys.platform.startswith("linux"):  # minimal image without procps
         return proc_processes()
@@ -163,8 +246,36 @@ class Usage:
                     paths.append(target.removesuffix(" (deleted)"))
         return paths
 
+    @staticmethod
+    def psutil_paths():
+        """Windows: each process's working directory, executable and open files, through
+        psutil. Without psutil nothing can be said, so the result is unknown (None) and
+        everything is kept."""
+        try:
+            import psutil
+        except ImportError:
+            return None
+        paths, me = [], os.getpid()
+        for p in psutil.process_iter():
+            if p.pid == me:
+                continue
+            for get in (p.cwd, p.exe):
+                try:
+                    paths.append(get())
+                except (psutil.Error, OSError):
+                    continue
+            try:
+                paths += [f.path for f in p.open_files()]
+            except (psutil.Error, OSError):
+                continue
+        return paths or None
+
     @classmethod
     def collect(cls):
+        if WINDOWS:
+            procs = processes()
+            cmds = None if procs is None else [p["command"] for p in procs if p["pid"] != os.getpid()]
+            return cls(cls.psutil_paths(), cmds)
         r = run(["lsof", "-nP", "-w", "-Fpn"], timeout=90)
         paths, pid, me = [], None, str(os.getpid())
         for line in r.out.splitlines():
@@ -216,8 +327,37 @@ def modified_since(path, cutoff, budget=60):
     return False
 
 
+def walk_size(path, timeout=120):
+    """Size in bytes by walking, for systems without `du`. None if it takes too long."""
+    deadline = time.monotonic() + timeout
+    total, stack = 0, [path]
+    while stack:
+        if time.monotonic() > deadline:
+            return None
+        try:
+            with os.scandir(stack.pop()) as it:
+                for e in it:
+                    try:
+                        if e.is_symlink():
+                            continue
+                        if e.is_dir(follow_symlinks=False):
+                            if not is_link(e.path):
+                                stack.append(e.path)
+                        else:
+                            total += e.stat(follow_symlinks=False).st_size
+                    except OSError:
+                        continue
+        except OSError:
+            continue
+    return total
+
+
 def dir_size(path, timeout=120):
+    if WINDOWS:
+        return walk_size(path, timeout)
     r = run(["du", "-skx", path], timeout=timeout)
+    if r.rc == 127:
+        return walk_size(path, timeout)
     if r.rc not in (0, 1) or not r.out.strip():
         return None
     return int(r.out.split()[0]) * 1024

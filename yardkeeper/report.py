@@ -4,6 +4,7 @@
 """Human-readable summary."""
 from .analyze import GB
 from .board import clean
+from .system import norm
 
 
 def size(n):
@@ -23,9 +24,9 @@ def render(snap, trend=None, grown=()):
     for title, tier in (("Safe to remove (orphaned and rebuildable)", 1), ("Ready for your approval", 2)):
         rows = sorted((i for i in snap["items"] if i["tier"] == tier), key=lambda i: -(i["bytes"] or 0))
         if rows:
-            whole = [i["path"] + "/" for i in rows if i["kind"] == "worktree"]
+            whole = [norm(i["path"]) + "/" for i in rows if i["kind"] == "worktree"]
             total = sum(i["bytes"] or 0 for i in rows
-                        if i["kind"] == "worktree" or not i["path"].startswith(tuple(whole)))
+                        if i["kind"] == "worktree" or not norm(i["path"]).startswith(tuple(whole)))
             L += ["", f"{title}: {size(total)}"]
             L += [f"  {i['id']}  {size(i['bytes'])}  {i['kind']}  {clean(i['path'])}" for i in rows[:20]]
             if len(rows) > 20:

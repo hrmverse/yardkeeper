@@ -538,7 +538,7 @@ class McpServer(Base):
     def test_handshake_and_tool_list_have_no_destructive_tool(self):
         self.assertEqual(self.ask("initialize")["result"]["serverInfo"]["name"], "yardkeeper")
         names = {t["name"] for t in self.ask("tools/list")["result"]["tools"]}
-        self.assertEqual(names, {"status", "items", "show", "notices", "claims", "claim", "release"})
+        self.assertEqual(names, {"status", "items", "show", "notices", "hello", "claims", "claim", "release"})
         for bad in ("clean", "approve", "remove", "delete", "apply"):
             self.assertNotIn(bad, names)
 
@@ -658,3 +658,170 @@ class LinuxProc(unittest.TestCase):
         rows = system.proc_processes(tmp)
         self.assertEqual([(r["pid"], r["ppid"], r["command"]) for r in rows], [(42, 7, "node /work/app.js")])
         self.assertIsNone(system.proc_processes("/nonexistent-proc"))
+
+
+class CursorAndPresence(Base):
+    def run_hook(self, payload, agent):
+        out = io.StringIO()
+        with mock.patch("sys.stdin", io.StringIO(json.dumps(payload))), redirect_stdout(out):
+            self.assertEqual(cli.hook(agent), 0)
+        return out.getvalue()
+
+    def test_cursor_hook_records_presence_and_answers_in_json(self):
+        got = self.run_hook({"conversation_id": "c-123", "workspace_roots": [self.wt]}, "cursor")
+        self.assertEqual(json.loads(got), {"continue": True})
+        from yardkeeper import sessions
+        s = [x for x in sessions.presence_sessions() if x["id"] == "c-123"]
+        self.assertEqual((s[0]["agent"], s[0]["cwd"]), ("cursor", self.wt))
+
+    def test_cursor_notice_arrives_as_json_context_and_claude_as_text(self):
+        board.post("c-9", "ab12cd34", "removable", 4)
+        got = json.loads(self.run_hook({"conversation_id": "c-9", "workspace_roots": [self.wt]}, "cursor"))
+        self.assertIn("not approval to delete", got["additional_context"])
+        board.post("s-9", "ab12cd34", "removable", 4)
+        text = self.run_hook({"session_id": "s-9", "cwd": self.wt}, "claude")
+        self.assertIn("finished work", text)
+
+    def test_hook_without_an_id_or_with_garbage_prints_nothing_and_never_fails(self):
+        self.assertEqual(self.run_hook({"workspace_roots": [self.wt]}, "claude"), "")
+        with mock.patch("sys.stdin", io.StringIO("}{")):
+            self.assertEqual(cli.hook("cursor"), 0)
+
+    def test_presence_attributes_a_worktree_but_expires_and_is_bounded(self):
+        from yardkeeper import sessions
+        board.see("c-1", "cursor", self.wt, now=time.time() - 13 * 3600)
+        self.assertEqual([x for x in sessions.presence_sessions() if x["id"] == "c-1"], [])
+        for i in range(250):
+            board.see(f"id{i}", "cursor", self.wt)
+        self.assertLessEqual(len(board.read("presence.json", {})), 200)
+        self.assertEqual(len(sessions.presence_sessions()), 200)
+        os.remove(os.path.join(config.home_dir(), "presence.json"))
+        board.see("only", "cursor", self.wt)
+        s, how = sessions.owner_of(self.wt, sessions.presence_sessions())
+        self.assertEqual(s["id"], "only")
+
+    def test_presence_never_makes_a_removal_safer(self):
+        board.see("c-2", "cursor", self.wt)
+        it = self.judge(sessions=[x for x in __import__("yardkeeper").sessions.presence_sessions()])
+        self.assertBlocked(it, "an agent session is working in it")
+
+    def test_mcp_hello_records_presence(self):
+        from yardkeeper import mcp, sessions
+        mcp.handle({"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+                    "params": {"name": "hello", "arguments": {"session_id": "m-1", "cwd": self.wt, "agent": "cursor"}}})
+        self.assertIn("m-1", [x["id"] for x in sessions.presence_sessions()])
+
+    def test_setup_cursor_prints_valid_json_and_never_overwrites(self):
+        files = cli.integration_files("cursor")
+        for path, text in files.items():
+            if path.endswith(".json"):
+                json.loads(text)
+        self.assertTrue(any(p.endswith("yardkeeper.mdc") for p in files))
+        with mock.patch("os.path.expanduser", side_effect=lambda p: p.replace("~", self.tmp)):
+            out = io.StringIO()
+            with redirect_stdout(out):
+                cli.setup("cursor", True)
+                first = out.getvalue()
+                path = os.path.join(self.tmp, ".cursor", "hooks.json")
+                with open(path, "w") as fh:
+                    fh.write("MINE")
+                cli.setup("cursor", True)
+            with open(path) as fh:
+                self.assertEqual(fh.read(), "MINE")
+        self.assertIn("wrote", first)
+
+
+class WindowsLayer(unittest.TestCase):
+    """Runs everywhere with the platform faked; the junction test runs on Windows only."""
+
+    def win(self):
+        return mock.patch.object(system, "WINDOWS", True)
+
+    def test_paths_are_compared_with_forward_slashes_and_long_prefix_removed(self):
+        with self.win():
+            self.assertEqual(system.norm("C:\\Users\\me\\repo"), "C:/Users/me/repo")
+            self.assertEqual(system.norm("\\\\?\\C:\\very\\long"), "C:/very/long")
+            self.assertEqual(system.norm("\\\\?\\UNC\\srv\\share\\x"), "//srv/share/x")
+            self.assertTrue(system.inside("C:\\Repo\\Wt", "c:\\repo"))
+            self.assertFalse(system.inside("C:\\Repository", "C:\\Repo"))
+        self.assertEqual(system.norm("/a\\b"), "/a\\b")  # a backslash is a file-name character elsewhere
+
+    def test_no_load_average_never_means_busy(self):
+        with mock.patch.object(system.os, "getloadavg", side_effect=AttributeError, create=True):
+            self.assertEqual(system.load_per_core(), 0.0)
+
+    def test_powershell_process_list_is_parsed_including_a_single_process(self):
+        one = json.dumps({"ProcessId": 5, "ParentProcessId": 1, "CommandLine": None, "Name": "x.exe"})
+        many = json.dumps([{"ProcessId": 5, "ParentProcessId": 1, "CommandLine": "node C:\\app\\a.js", "Name": "node.exe"}])
+        for out, cmd in ((one, "x.exe"), (many, "node C:\\app\\a.js")):
+            with mock.patch.object(system, "run", return_value=system.Result(0, out, "")):
+                rows = system.windows_processes()
+            self.assertEqual(rows[0]["command"], cmd)
+        with mock.patch.object(system, "run", return_value=system.Result(1, "", "boom")):
+            self.assertIsNone(system.windows_processes())
+
+    def test_without_psutil_open_files_are_unknown_so_everything_is_kept(self):
+        with mock.patch.dict("sys.modules", {"psutil": None}):
+            self.assertIsNone(system.Usage.psutil_paths())
+        self.assertIsNone(system.Usage(None, ["x"]).in_use("C:/a"))
+
+    def test_command_lines_with_backslashes_count_as_use(self):
+        with self.win():
+            u = system.Usage(["C:\\other\\f"], ["node C:\\work\\app\\x.js"])
+            self.assertTrue(u.in_use("C:\\work\\app"))
+            self.assertFalse(u.in_use("C:\\work\\app2"))
+
+    def test_walk_size_is_used_when_du_is_missing(self):
+        tmp = os.path.realpath(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, tmp)
+        put(os.path.join(tmp, "a", "b.txt"), "x" * 100)
+        self.assertEqual(system.walk_size(tmp), 100)
+        with mock.patch.object(system, "run", return_value=system.Result(127, "", "")):
+            self.assertEqual(system.dir_size(tmp), 100)
+
+    def test_task_scheduler_job_is_valid_xml_and_refuses_special_paths(self):
+        from xml.dom import minidom
+        from yardkeeper import schedule
+        xml = schedule.windows_task("C:\\src\\yk", "C:\\Users\\me\\.yardkeeper", "C:\\Python\\python.exe")
+        doc = minidom.parseString(xml.replace('encoding="UTF-16"', 'encoding="UTF-8"').encode())
+        self.assertIn("PT1H", xml)
+        self.assertIn("tick", doc.getElementsByTagName("Arguments")[0].firstChild.data)
+        for bad in ('C:\\a"b', "C:\\a&b", "C:\\100%"):
+            with self.assertRaises(ValueError):
+                schedule.windows_task(bad, "C:\\h", "C:\\p.exe")
+        with mock.patch.object(schedule, "home_dir", return_value="C:\\h"):
+            files, how = schedule.files("win32")
+        self.assertIn("schtasks /Create", how)
+
+    def test_windows_approval_needs_a_console_and_a_password_windows_accepts(self):
+        with self.assertRaisesRegex(approval.NotAPerson, "terminal"):
+            approval.prove_person_windows(lambda: False)
+        with self.assertRaisesRegex(approval.NotAPerson, "not accepted"):
+            approval.prove_person_windows(lambda: True, ask=lambda: "", logon=lambda u, d, p: True)
+        with self.assertRaisesRegex(approval.NotAPerson, "not accepted"):
+            approval.prove_person_windows(lambda: True, ask=lambda: "wrong", logon=lambda u, d, p: False)
+        approval.prove_person_windows(lambda: True, ask=lambda: "right", logon=lambda u, d, p: p == "right")
+
+    def test_a_process_probe_never_signals_on_windows(self):
+        with mock.patch.object(system.os, "kill") as kill:
+            system.pid_alive(os.getpid())
+        if sys.platform == "win32":
+            kill.assert_not_called()
+
+    @unittest.skipUnless(sys.platform == "win32", "junctions exist only on Windows")
+    def test_junctions_are_links_and_removal_survives_read_only_files(self):
+        tmp = os.path.realpath(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, tmp, True)
+        target, junction = os.path.join(tmp, "target"), os.path.join(tmp, "junction")
+        put(os.path.join(target, "keep.txt"))
+        subprocess.run(["cmd", "/c", "mklink", "/J", junction, target], check=True, capture_output=True)
+        self.assertTrue(system.is_link(junction))
+        self.assertFalse(system.is_link(target))
+        with self.assertRaises(actions.Refused):
+            actions.delete_folder(junction, tmp)
+        self.assertTrue(os.path.exists(os.path.join(target, "keep.txt")))
+        ro = os.path.join(tmp, "ro")
+        put(os.path.join(ro, "f.txt"))
+        os.chmod(os.path.join(ro, "f.txt"), 0o444)
+        actions.delete_folder(ro, tmp)
+        self.assertFalse(os.path.exists(ro))
