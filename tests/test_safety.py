@@ -6,6 +6,7 @@ import json
 import os
 import plistlib
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
@@ -30,12 +31,30 @@ def put(path, text="x"):
         fh.write(text)
 
 
+def touch_old(path, t):
+    if os.utime in os.supports_follow_symlinks:
+        os.utime(path, (t, t), follow_symlinks=False)
+    elif not os.path.islink(path):
+        os.utime(path, (t, t))
+
+
 def age(path, hours=1000):
     t = time.time() - hours * 3600
     for d, dirs, files in os.walk(path):
         for n in dirs + files:
-            os.utime(os.path.join(d, n), (t, t), follow_symlinks=False)
+            touch_old(os.path.join(d, n), t)
     os.utime(path, (t, t))
+
+
+def rmtree(path, ignore_errors=False):
+    """shutil.rmtree that also removes git's read-only object files on Windows."""
+    def unlock(func, p, exc):
+        os.chmod(p, stat.S_IWRITE)
+        func(p)
+    if sys.version_info >= (3, 12):
+        shutil.rmtree(path, ignore_errors=ignore_errors, onexc=unlock)
+    else:
+        shutil.rmtree(path, ignore_errors=ignore_errors, onerror=lambda f, p, ei: unlock(f, p, ei[1]))
 
 
 def real_path(p):
@@ -45,7 +64,7 @@ def real_path(p):
 class Base(unittest.TestCase):
     def setUp(self):
         self.tmp = os.path.realpath(tempfile.mkdtemp())
-        self.addCleanup(shutil.rmtree, self.tmp)
+        self.addCleanup(rmtree, self.tmp)
         env = mock.patch.dict(os.environ, {"YARDKEEPER_HOME": os.path.join(self.tmp, "state")})
         env.start()
         self.addCleanup(env.stop)
@@ -107,6 +126,7 @@ class Worktrees(Base):
         sh(self.wt, "config", "--worktree", "filter.x.clean", "echo hi")
         self.assertBlocked(self.judge(), "would run other programs")
 
+    @unittest.skipIf(sys.platform == "win32", "Windows paths cannot contain a newline")
     def test_newline_in_a_worktree_path_cannot_forge_a_record(self):
         evil = os.path.join(self.tmp, "code", "wt\n\nworktree " + os.path.join(self.tmp, "victim"))
         os.makedirs(os.path.join(self.tmp, "victim"))
@@ -629,7 +649,7 @@ class Licence(unittest.TestCase):
 class LinuxProc(unittest.TestCase):
     def test_proc_fallback_reads_cwd_exe_and_fds_of_a_fake_proc_tree(self):
         tmp = os.path.realpath(tempfile.mkdtemp())
-        self.addCleanup(shutil.rmtree, tmp)
+        self.addCleanup(rmtree, tmp)
         work = os.path.join(tmp, "work")
         os.makedirs(work)
         for pid in ("101", str(os.getpid())):
@@ -648,7 +668,7 @@ class LinuxProc(unittest.TestCase):
 
     def test_proc_process_list_reads_cmdline_and_parent(self):
         tmp = os.path.realpath(tempfile.mkdtemp())
-        self.addCleanup(shutil.rmtree, tmp)
+        self.addCleanup(rmtree, tmp)
         d = os.path.join(tmp, "42")
         os.makedirs(d)
         with open(os.path.join(d, "cmdline"), "wb") as fh:
@@ -774,7 +794,7 @@ class WindowsLayer(unittest.TestCase):
 
     def test_walk_size_is_used_when_du_is_missing(self):
         tmp = os.path.realpath(tempfile.mkdtemp())
-        self.addCleanup(shutil.rmtree, tmp)
+        self.addCleanup(rmtree, tmp)
         put(os.path.join(tmp, "a", "b.txt"), "x" * 100)
         self.assertEqual(system.walk_size(tmp), 100)
         with mock.patch.object(system, "run", return_value=system.Result(127, "", "")):
@@ -812,7 +832,7 @@ class WindowsLayer(unittest.TestCase):
     @unittest.skipUnless(sys.platform == "win32", "junctions exist only on Windows")
     def test_junctions_are_links_and_removal_survives_read_only_files(self):
         tmp = os.path.realpath(tempfile.mkdtemp())
-        self.addCleanup(shutil.rmtree, tmp, True)
+        self.addCleanup(rmtree, tmp, True)
         target, junction = os.path.join(tmp, "target"), os.path.join(tmp, "junction")
         put(os.path.join(target, "keep.txt"))
         subprocess.run(["cmd", "/c", "mklink", "/J", junction, target], check=True, capture_output=True)
