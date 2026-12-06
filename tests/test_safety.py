@@ -413,7 +413,7 @@ class Orphans(Base):
                 shutil.rmtree(p)
 
     def test_auto_clean_is_off_by_default_and_inert(self):
-        p = self.folder("/definitely/gone")
+        p = self.folder(os.path.join(self.tmp, "definitely", "gone"))
         with mock.patch.object(system.Usage, "collect", return_value=IDLE):
             cli.tick(self.cfg)
             self.assertTrue(os.path.exists(p))

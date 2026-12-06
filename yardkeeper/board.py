@@ -18,9 +18,7 @@ if os.name == "nt":
     import msvcrt
 
     def try_lock(fh):
-        fh.write(" ")
-        fh.flush()
-        fh.seek(0)
+        fh.seek(0)  # locking past the end of the file is allowed, so nothing is written
         try:
             msvcrt.locking(fh.fileno(), msvcrt.LK_NBLCK, 1)
         except OSError as exc:  # held by someone else
