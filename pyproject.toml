@@ -1,0 +1,17 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "groundskeeper-dev"
+version = "0.1.0"
+description = "Keeps a developer machine healthy when many coding agents share it"
+requires-python = ">=3.11"
+dependencies = []
+readme = "README.md"
+
+[project.scripts]
+groundskeeper = "groundskeeper.cli:main"
+
+[tool.setuptools]
+packages = ["groundskeeper"]

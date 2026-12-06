@@ -1,0 +1,91 @@
+"""Configuration and state locations. Everything stays on this machine."""
+import os
+import tomllib
+from dataclasses import dataclass, field
+
+
+def real(p):
+    return os.path.realpath(os.path.expanduser(p))
+
+
+def home_dir():
+    return real(os.environ.get("GROUNDSKEEPER_HOME", "~/.groundskeeper"))
+
+
+DEFAULT_PROTECTED = [
+    "~/Library/Application Support", "~/Library/Keychains", "~/.ssh", "~/.gnupg",
+    "~/Library/Developer/CoreSimulator", "~/Library/Developer/CoreDevice",
+]
+
+
+@dataclass
+class Config:
+    roots: list = field(default_factory=list)
+    protected: list = field(default_factory=list)
+    idle_hours: float = 24.0          # worktrees and build output
+    orphan_idle_hours: float = 2.0    # build folders whose project is gone
+    floor_gb: float = 50.0            # warn when free space is forecast to cross this
+    auto_clean: bool = False          # a safety gate: deleting unattended is opt-in
+    fetch: bool = False               # network access and repository transport settings: opt in
+    remind_every_hours: float = 4.0
+    max_load_per_core: float = 3.0    # skip size measurements above this
+    size_cache_hours: float = 6.0     # reuse measured sizes (scratch folders are always measured)
+    derived_data: str = "~/Library/Developer/Xcode/DerivedData"
+    claude_dir: str = "~/.claude"
+    min_output_mb: float = 100.0      # smaller build folders are not worth listing
+    regenerable: list = field(default_factory=list)  # extra ignored names that can be rebuilt
+    remove_commands: dict = field(default_factory=dict)  # repo path -> argv template
+
+    def protected_paths(self):
+        return [real(p) for p in DEFAULT_PROTECTED + self.protected]
+
+
+def check_type(key, value, default):
+    """A wrong type must stop the run: a string where a list belongs would be read
+    letter by letter and silently widen what may be deleted."""
+    strings = lambda v: isinstance(v, list) and all(isinstance(x, str) and x for x in v)
+    if isinstance(default, bool):
+        ok = isinstance(value, bool)
+    elif isinstance(default, float):
+        ok = isinstance(value, (int, float)) and not isinstance(value, bool) and value >= 0
+    elif isinstance(default, list):
+        ok = strings(value)
+    elif isinstance(default, dict):
+        ok = isinstance(value, dict) and all(strings(v) for v in value.values())
+    else:
+        ok = isinstance(value, str) and bool(value)
+    if not ok:
+        raise ValueError(f"config key {key!r} has the wrong type: {value!r}")
+
+
+def load(path=None):
+    path = path or os.path.join(home_dir(), "config.toml")
+    if not os.path.exists(path):
+        return Config()
+    with open(path, "rb") as fh:
+        data = tomllib.load(fh)  # a broken config must stop the run, not be ignored
+    unknown = set(data) - set(Config.__dataclass_fields__)
+    if unknown:
+        raise ValueError(f"unknown config keys: {', '.join(sorted(unknown))}")
+    for key, value in data.items():
+        check_type(key, value, getattr(Config(), key))
+    cfg = Config(**data)
+    cfg.roots = [real(r) for r in cfg.roots]
+    cfg.remove_commands = {real(k): v for k, v in cfg.remove_commands.items()}
+    return cfg
+
+
+SAMPLE = """# Groundskeeper configuration
+roots = [{roots}]          # folders that hold your repositories
+protected = []             # extra paths that must never be touched
+idle_hours = 24
+orphan_idle_hours = 2
+floor_gb = 50
+auto_clean = false         # true lets the hourly run delete provably orphaned build folders
+fetch = false              # true runs `git fetch` so squash merges are seen sooner
+remind_every_hours = 4
+
+# Repositories with their own guarded removal command:
+# [remove_commands]
+# "~/code/app" = ["make", "-C", "{{repo}}", "worktree-remove", "W={{path}}"]
+"""
