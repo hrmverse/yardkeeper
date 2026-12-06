@@ -35,7 +35,7 @@ agent hook / MCP call ──> presence board (sessions-seen.json: id, agent, cwd
 | Reliability | Cursor hook context may be dropped, so users get no notices | MCP tool and rule file are the primary path; hook is best effort. |
 | Windows engineer | Junctions, read-only files, long paths, drive letters, case-insensitive paths, files held open | Junction check by reparse-point attribute; rmtree retries after clearing read-only; `\\?\` prefix for long paths; separators normalised before every path comparison; locked file = refusal. |
 | Maintainer | Cannot test Windows locally | CI matrix on GitHub Actions (ubuntu, windows, macOS); no Windows claim until it is green. |
-| Product | psutil breaks the stdlib-only promise | It is optional and used only on Windows; the core stays stdlib-only. |
+| Product | psutil breaks the stdlib-only promise | It is a dependency on Windows only (installed with the package there); the core stays stdlib-only elsewhere. |
 
 ## Edge cases
 

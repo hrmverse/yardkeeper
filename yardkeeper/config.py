@@ -18,6 +18,8 @@ def home_dir():
 DEFAULT_PROTECTED = [
     "~/Library/Application Support", "~/Library/Keychains", "~/.ssh", "~/.gnupg",
     "~/Library/Developer/CoreSimulator", "~/Library/Developer/CoreDevice",
+    "~/AppData/Roaming/Microsoft/Credentials", "~/AppData/Roaming/Microsoft/Protect",
+    "~/AppData/Local/Microsoft/Credentials",
 ]
 
 

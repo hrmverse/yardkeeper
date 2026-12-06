@@ -16,7 +16,7 @@ def windows_task(pkg_parent, home, exe):
     """Task Scheduler definition: hourly, low priority, only while the user is logged on."""
     from xml.sax.saxutils import escape
     for p in (pkg_parent, home, exe):
-        if any(c in p for c in '"&%^|<>\r\n'):
+        if any(c in p for c in '"&%^|<>\r\n;!\''):
             raise ValueError(f"cannot write a job file: the path {p!r} has characters the scheduler treats specially")
     cmd = f'/c "set PYTHONPATH={pkg_parent}&& set YARDKEEPER_HOME={home}&& "{exe}" -m yardkeeper tick"'
     return ('<?xml version="1.0" encoding="UTF-16"?>\n'

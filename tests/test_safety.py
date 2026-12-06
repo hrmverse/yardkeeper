@@ -569,6 +569,30 @@ class Board(Base):
         with self.assertRaises(ValueError):
             board.see("sess-1", "agent", "")
 
+    def test_windows_review_fixes_that_run_everywhere(self):
+        from yardkeeper import schedule, sessions, system
+        # approval takes the account from the process token, never from the environment
+        seen = []
+        with mock.patch.dict(os.environ, {"USERNAME": "someone-else", "USERDOMAIN": "OTHER"}):
+            approval.prove_person_windows(lambda: True, ask=lambda: "pw",
+                                          logon=lambda u, d, p: seen.append((u, d)) or True,
+                                          identity=lambda: ("HOME", "me"))
+        self.assertEqual(seen, [("me", "HOME")])
+        # a process of this user that could not be inspected makes everything unknown (keep)
+        for unreadable, expect_none in ((0, False), (2, True)):
+            out = json.dumps({"paths": ["C:/x"], "unreadable": unreadable})
+            with mock.patch.object(system, "run", return_value=system.Result(0, out, "")):
+                self.assertEqual(system.Usage.psutil_paths() is None, expect_none)
+        with mock.patch.object(system, "run", return_value=system.Result(0, json.dumps(["C:/x"]), "")):
+            self.assertIsNone(system.Usage.psutil_paths())  # the old format has no coverage figure
+        # the job file refuses characters that would split PYTHONPATH or break the command line
+        for bad in ("C:/a;b", "C:/a!b", "C:/a'b"):
+            with self.assertRaises(ValueError):
+                schedule.windows_task(bad, "C:/h", "C:/p.exe")
+        # agent processes are recognised with a quoted path, spaces and an .exe suffix
+        procs = [{"pid": 7, "command": '"C:/Program Files/Tools/Codex.EXE" --x'}]
+        self.assertEqual([s["agent"] for s in sessions.other_sessions(procs)], ["codex"])
+
     def test_setup_and_schedule_never_write_through_links(self):
         target = os.path.join(self.tmp, "victim")
         link = os.path.join(self.tmp, "link.json")
@@ -859,12 +883,12 @@ class WindowsLayer(unittest.TestCase):
             self.assertIsNone(system.windows_processes())
 
     def test_open_files_come_from_a_helper_with_a_deadline_and_failure_means_unknown(self):
-        ok = system.Result(0, json.dumps(["C:\\a", 5, "C:\\b"]), "")
+        ok = system.Result(0, json.dumps({"paths": ["C:\\a", 5, "C:\\b"], "unreadable": 0}), "")
         with mock.patch.object(system, "run", return_value=ok) as r:
             self.assertEqual(system.Usage.psutil_paths(), ["C:\\a", "C:\\b"])
             self.assertIn("timeout", r.call_args.kwargs)
         for bad in (system.Result(124, "", "timeout"), system.Result(2, "", ""), system.Result(0, "nope", ""),
-                    system.Result(0, "[]", "")):
+                    system.Result(0, "[]", ""), system.Result(0, json.dumps({"paths": [], "unreadable": 0}), "")):
             with mock.patch.object(system, "run", return_value=bad):
                 self.assertIsNone(system.Usage.psutil_paths())
         self.assertIsNone(system.Usage(None, ["x"]).in_use("C:/a"))
@@ -900,11 +924,12 @@ class WindowsLayer(unittest.TestCase):
     def test_windows_approval_needs_a_console_and_a_password_windows_accepts(self):
         with self.assertRaisesRegex(approval.NotAPerson, "terminal"):
             approval.prove_person_windows(lambda: False)
+        who = lambda: ("D", "u")
         with self.assertRaisesRegex(approval.NotAPerson, "not accepted"):
-            approval.prove_person_windows(lambda: True, ask=lambda: "", logon=lambda u, d, p: True)
+            approval.prove_person_windows(lambda: True, ask=lambda: "", logon=lambda u, d, p: True, identity=who)
         with self.assertRaisesRegex(approval.NotAPerson, "not accepted"):
-            approval.prove_person_windows(lambda: True, ask=lambda: "wrong", logon=lambda u, d, p: False)
-        approval.prove_person_windows(lambda: True, ask=lambda: "right", logon=lambda u, d, p: p == "right")
+            approval.prove_person_windows(lambda: True, ask=lambda: "wrong", logon=lambda u, d, p: False, identity=who)
+        approval.prove_person_windows(lambda: True, ask=lambda: "right", logon=lambda u, d, p: p == "right", identity=who)
 
     def test_a_process_probe_never_signals_on_windows(self):
         with mock.patch.object(system.os, "kill") as kill:
@@ -929,3 +954,18 @@ class WindowsLayer(unittest.TestCase):
         os.chmod(os.path.join(ro, "f.txt"), 0o444)
         actions.delete_folder(ro, tmp)
         self.assertFalse(os.path.exists(ro))
+        # a junction INSIDE the folder is refused, and nothing outside is touched
+        outer = os.path.join(tmp, "outer")
+        put(os.path.join(outer, "f.txt"))
+        subprocess.run(["cmd", "/c", "mklink", "/J", os.path.join(outer, "j"), target], check=True, capture_output=True)
+        with self.assertRaisesRegex(actions.Refused, "junction"):
+            actions.delete_folder(outer, tmp)
+        self.assertTrue(os.path.exists(os.path.join(target, "keep.txt")))
+        self.assertTrue(os.path.exists(os.path.join(outer, "f.txt")))
+        # a file held open stops the removal before anything is deleted
+        held = os.path.join(tmp, "held")
+        put(os.path.join(held, "f.txt"))
+        with open(os.path.join(held, "f.txt")):
+            with self.assertRaisesRegex(actions.Refused, "nothing was removed"):
+                actions.delete_folder(held, tmp)
+        self.assertTrue(os.path.exists(os.path.join(held, "f.txt")))

@@ -11,7 +11,7 @@ import time
 
 from . import board, gitinfo, policy, sessions as agents
 from .config import home_dir, real
-from .system import WINDOWS, Usage, free_bytes, is_link, overlaps, processes, run
+from .system import WINDOWS, Usage, extended, free_bytes, is_link, overlaps, processes, run
 
 
 class Refused(Exception):
@@ -59,25 +59,52 @@ def delete_folder(path, parent):
     def fail(exc):
         raise Refused(f"cannot read all of it: {exc}")
 
-    for d, dirs, _ in os.walk(path, onerror=fail):
-        for n in dirs:
-            if os.lstat(os.path.join(d, n)).st_dev != device:
-                raise Refused("another filesystem is mounted inside it")
+    def check_inside(top):
+        for d, dirs, _ in os.walk(extended(top), onerror=fail):
+            for n in dirs:
+                sub = os.path.join(d, n)
+                if os.lstat(sub).st_dev != device:
+                    raise Refused("another filesystem is mounted inside it")
+                if WINDOWS and is_link(sub):  # a junction would make rmtree reach outside the folder
+                    raise Refused("a junction or link is inside it")
+
+    check_inside(path)
+    if WINDOWS:
+        # Rename first: it fails while anything holds a handle inside, and it closes the gap in
+        # which another process could swap a folder for a junction after the checks above.
+        tomb = os.path.join(parent, f".yardkeeper-removing-{os.getpid()}-{int(time.time())}")
+        try:
+            os.rename(extended(path), extended(tomb))
+        except OSError as exc:
+            raise Refused(f"something is using it, nothing was removed: {exc}")
+        try:
+            if is_link(tomb) or os.lstat(tomb).st_dev != device:
+                raise Refused("it changed while being removed")
+            check_inside(tomb)
+        except Refused:
+            try:
+                os.rename(extended(tomb), extended(path))
+            except OSError:
+                pass
+            raise
+        path = tomb
+
     def unlock(func, p, exc):
         # Windows refuses to delete read-only files: clear the flag once and retry
         try:
-            os.chmod(p, stat.S_IWRITE)
+            if not is_link(p):  # chmod follows links: it must not touch what a link points at
+                os.chmod(p, stat.S_IWRITE)
             func(p)
         except OSError:
             raise exc if isinstance(exc, BaseException) else exc[1]
 
     try:
         if sys.version_info >= (3, 12):
-            shutil.rmtree(path, onexc=unlock if WINDOWS else None)
+            shutil.rmtree(extended(path), onexc=unlock if WINDOWS else None)
         else:
-            shutil.rmtree(path, onerror=(lambda f, p, ei: unlock(f, p, ei[1])) if WINDOWS else None)
+            shutil.rmtree(extended(path), onerror=(lambda f, p, ei: unlock(f, p, ei[1])) if WINDOWS else None)
     except OSError as exc:
-        raise Refused(f"PARTIALLY removed, check it: {exc}")
+        raise Refused(f"PARTIALLY removed, check {path}: {exc}")
 
 
 def last_look(old, new, collect):

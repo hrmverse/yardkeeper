@@ -37,7 +37,13 @@ def private_home():
     existed = os.path.isdir(home_dir())
     os.makedirs(home_dir(), mode=0o700, exist_ok=True)
     # makedirs leaves an existing folder's mode alone; only tighten a folder that is ours
-    if os.name == "nt" or not existed or os.stat(home_dir()).st_uid == os.getuid():
+    if os.name == "nt":
+        if not existed and not real(home_dir()).startswith(real(os.environ.get("USERPROFILE", "~"))):
+            # mode bits do nothing here, and a folder outside the profile may be open to other users
+            import subprocess
+            subprocess.run(["icacls", home_dir(), "/inheritance:r", "/grant:r", f"{os.environ.get('USERNAME', '')}:(OI)(CI)F"],
+                           capture_output=True, stdin=subprocess.DEVNULL, timeout=20)
+    elif not existed or os.stat(home_dir()).st_uid == os.getuid():
         os.chmod(home_dir(), 0o700)
 
 
@@ -90,7 +96,14 @@ def write(name, data):
         json.dump(data, fh, indent=1)
         fh.flush()
         os.fsync(fh.fileno())
-    os.replace(tmp, target)
+    for attempt in range(40):  # Windows refuses to replace a file another process has open
+        try:
+            os.replace(tmp, target)
+            return
+        except PermissionError:
+            if os.name != "nt" or attempt == 39:
+                raise
+            time.sleep(0.05)
 
 
 def claims(strict=False):

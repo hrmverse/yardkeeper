@@ -40,6 +40,33 @@ def run(args, timeout=30, cwd=None):
 
 
 WINDOWS = sys.platform == "win32"
+if WINDOWS:
+    # CreateProcess looks in the current folder first, so a repository holding a git.exe or
+    # powershell.exe would run in place of the real one
+    os.environ["NoDefaultCurrentDirectoryInExePath"] = "1"
+
+
+def extended(path):
+    """Windows: the \\\\?\\ form lets calls work past 260 characters. Elsewhere unchanged."""
+    path = str(path)
+    if WINDOWS and len(path) >= 240 and os.path.isabs(path) and not path.startswith("\\\\?\\"):
+        return "\\\\?\\UNC\\" + path[2:] if path.startswith("\\\\") else "\\\\?\\" + path
+    return path
+
+
+def long_form(path):
+    """Windows: expand 8.3 short names (JOSE~1) and drop trailing dots and spaces, which the
+    file system ignores, so two spellings of one folder compare equal. Best effort."""
+    if not WINDOWS:
+        return path
+    parts = path.replace("\\", "/").split("/")
+    path = "/".join(p.rstrip(". ") if p not in (".", "..") else p for p in parts)
+    if "~" in path:
+        import ctypes
+        buf = ctypes.create_unicode_buffer(32768)
+        if ctypes.windll.kernel32.GetLongPathNameW(path, buf, 32768):
+            return buf.value
+    return path
 
 
 def norm(path):
@@ -76,7 +103,7 @@ def within(path, parent):
 def key(path):
     """Comparison form for protection checks. macOS volumes usually ignore case and
     Unicode normalisation, so compare that way everywhere: over-protecting is safe."""
-    return unicodedata.normalize("NFC", norm(path)).casefold()
+    return unicodedata.normalize("NFC", norm(long_form(norm(path)))).casefold()
 
 
 def overlaps(a, b):
@@ -110,7 +137,7 @@ def is_gone(path):
     if len(parts) > 1 and parts[1] in ("mnt", "media", "net", "run") and not os.path.exists(path):
         return None  # may be a share that is not mounted right now
     try:
-        os.stat(path)
+        os.stat(extended(path))
         return False
     except (FileNotFoundError, NotADirectoryError):
         return True
@@ -138,12 +165,13 @@ def pid_alive(pid):
     signal 0 is CTRL_C_EVENT there.)"""
     if sys.platform == "win32":
         import ctypes
-        handle = ctypes.windll.kernel32.OpenProcess(0x1000, False, int(pid))  # QUERY_LIMITED_INFORMATION
+        k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        handle = k32.OpenProcess(0x1000, False, int(pid))  # QUERY_LIMITED_INFORMATION
         if not handle:
-            return ctypes.GetLastError() == 5  # access denied: it exists
+            return ctypes.get_last_error() == 5  # access denied: it exists
         code = ctypes.c_ulong()
-        ok = ctypes.windll.kernel32.GetExitCodeProcess(handle, ctypes.byref(code))
-        ctypes.windll.kernel32.CloseHandle(handle)
+        ok = k32.GetExitCodeProcess(handle, ctypes.byref(code))
+        k32.CloseHandle(handle)
         return bool(ok) and code.value == 259  # STILL_ACTIVE
     try:
         os.kill(int(pid), 0)
@@ -176,9 +204,12 @@ def proc_processes(root="/proc"):
 
 def windows_processes():
     """Process list through PowerShell's CIM. CPU and memory are not measured (0)."""
-    cmd = ("Get-CimInstance Win32_Process | Select-Object ProcessId,ParentProcessId,CommandLine,Name "
+    cmd = ("[Console]::OutputEncoding=[Text.Encoding]::UTF8; "
+           "Get-CimInstance Win32_Process | Select-Object ProcessId,ParentProcessId,CommandLine,Name "
            "| ConvertTo-Json -Compress")
-    r = run(["powershell", "-NoProfile", "-NonInteractive", "-Command", cmd], timeout=60)
+    shell = os.path.join(os.environ.get("SystemRoot", r"C:\Windows"), "System32", "WindowsPowerShell", "v1.0",
+                         "powershell.exe")
+    r = run([shell if os.path.exists(shell) else "powershell", "-NoProfile", "-NonInteractive", "-Command", cmd], timeout=60)
     if r.rc != 0 or not r.out.strip():
         return None
     try:
@@ -255,10 +286,12 @@ class Usage:
         if r.rc != 0 or not r.out.strip():
             return None
         try:
-            paths = json.loads(r.out)
+            data = json.loads(r.out)
         except ValueError:
             return None
-        return [p for p in paths if isinstance(p, str)] or None
+        if not isinstance(data, dict) or data.get("unreadable") != 0:
+            return None  # a process of this user could not be inspected: it might hold the folder
+        return [p for p in data.get("paths", []) if isinstance(p, str)] or None
 
     @classmethod
     def collect(cls):
@@ -310,7 +343,7 @@ def modified_since(path, cutoff, budget=60):
                 for e in it:
                     if e.stat(follow_symlinks=False).st_mtime > cutoff:
                         return True
-                    if e.is_dir(follow_symlinks=False):
+                    if e.is_dir(follow_symlinks=False) and not (WINDOWS and is_link(e.path)):
                         stack.append(e.path)
     except OSError:
         return None

@@ -9,25 +9,41 @@ import os
 import sys
 
 
+# Accounts whose processes cannot be the user's own: refusing to read them says nothing
+SYSTEM_ACCOUNTS = ("NT AUTHORITY\\", "NT SERVICE\\", "Window Manager\\", "Font Driver Host\\")
+
+
 def main():
     try:
         import psutil
     except ImportError:
         return 2
-    paths, me = [], os.getpid()
+    paths, me, unreadable = [], os.getpid(), 0
     for p in psutil.process_iter():
         if p.pid == me:
             continue
+        denied = False
         for get in (p.cwd, p.exe):
             try:
                 paths.append(get())
+            except psutil.AccessDenied:
+                denied = True
             except (psutil.Error, OSError):
                 continue
         try:
             paths += [f.path for f in p.open_files()]
+        except psutil.AccessDenied:
+            denied = True
         except (psutil.Error, OSError):
             continue
-    sys.stdout.write(json.dumps([x for x in paths if isinstance(x, str) and x]))
+        if denied:
+            try:
+                user = p.username()
+            except (psutil.Error, OSError):
+                user = ""
+            if not user.startswith(SYSTEM_ACCOUNTS):
+                unreadable += 1  # e.g. an elevated terminal of this user: it may sit in the folder
+    sys.stdout.write(json.dumps({"paths": [x for x in paths if isinstance(x, str) and x], "unreadable": unreadable}))
     return 0
 
 
