@@ -1,0 +1,11 @@
+{
+  "name": "hrmverse",
+  "owner": {"name": "HrmVerse LLC"},
+  "plugins": [
+    {
+      "name": "yardkeeper",
+      "source": "./",
+      "description": "Keeps a machine shared by coding agents healthy: disk, worktrees, notices, claims."
+    }
+  ]
+}
