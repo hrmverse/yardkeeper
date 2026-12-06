@@ -1,0 +1,28 @@
+# Observe-only week: 2026-12-05 to 2026-12-12 (this Mac)
+
+Job `dev.groundskeeper.tick`, hourly, runs this working copy. Config and state are in
+`~/.groundskeeper`; `auto_clean = false`, `fetch = false`. No agent hook is installed.
+
+Stop it:
+
+    launchctl bootout gui/$(id -u)/dev.groundskeeper.tick
+    rm ~/Library/LaunchAgents/dev.groundskeeper.tick.plist
+
+## Measures
+1. Wrong "may be removed" calls (target none). Every offer is logged in `~/.groundskeeper/ticks.jsonl`.
+2. Run time (`seconds` in the same log; target under 60).
+3. How often sessions act on notices cannot be measured this week: the hook is not installed.
+
+## Log
+- 15:30 run 1: exit 0, 302 s at load 0.65, 5 offers, nothing removed. Found: a sparse checkout
+  reported as 13448 hidden files (over-keeping; fixed), and non-session temp folders listed as
+  scratch (noise; fixed).
+- 16:38 run 2: exit 0, 301 s at load 1.31, 4 offers, nothing removed. Checked the two build-output
+  offers (beagle worktree `agent-ac7609…`): ignored by git, nothing modified in 24 h, no database,
+  keystore, `.env` or nested repo found outside dependency folders. The `beagle-gate` `node_modules`
+  offer from run 1 was withdrawn because the recent-change check could not finish (kept, as designed).
+  Run time cause: the same scan at normal priority with a copy of the size cache took 66 s
+  (`du` 35 s, `git` 21 s). The job runs at background priority, where a sample `du` took 4.0 s
+  against 0.6-0.9 s normal. So measure 2 mostly reflects the low-priority setting. Most of the
+  `du` time is session scratch folders, which are re-sized every run. Open: keep background
+  priority and restate the target, and/or cache scratch sizes.
