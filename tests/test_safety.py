@@ -543,6 +543,32 @@ class Board(Base):
         snap["notes"] = []
         self.assertNotIn("Sizes skipped", report.render(snap))
 
+    def test_temp_report_is_report_only_and_skips_links_and_scratch(self):
+        from yardkeeper import report, scan
+        tdir = os.path.join(self.tmp, "t")
+        os.makedirs(os.path.join(tdir, "big"))
+        with open(os.path.join(tdir, "big", "f"), "wb") as fh:
+            fh.write(b"x" * 3 * 2**20)
+        os.makedirs(os.path.join(tdir, f"claude-{os.getuid()}"))
+        os.symlink(self.tmp, os.path.join(tdir, "link"))
+        cfg = config.Config(roots=self.cfg.roots, temp_roots=[tdir])
+        t = scan.temp_report(cfg, {}, True, 5 * 2**30)
+        names = [os.path.basename(r["path"]) for r in t["top"]]
+        self.assertEqual(names, ["big"])  # link and the scratch folder are not listed
+        self.assertTrue(os.path.exists(os.path.join(tdir, "big", "f")))  # nothing removed
+        # busy machine: unmeasured folders are skipped, and say so
+        self.assertTrue(scan.temp_report(cfg, {}, False, 0)["skipped"])
+        snap = {"ts": time.time(), "free": 5 * 2**30, "total": 10 * 2**30, "load_per_core": 0.1, "sessions": [],
+                "items": [], "processes": [], "notes": [], "temp": t}
+        out = report.render(snap)
+        self.assertIn("Temp folders", out)
+        self.assertIn("nothing here is offered for removal", out)
+
+    def test_temp_report_can_be_switched_off(self):
+        from yardkeeper import scan
+        cfg = config.Config(roots=self.cfg.roots, temp_report=False)
+        self.assertIsNone(scan.scan(cfg, sizes=True)["temp"])
+
     def test_review_fixes_for_cursor_and_mcp(self):
         from yardkeeper import mcp, sessions
         # integration files never import from the current folder and carry a timeout

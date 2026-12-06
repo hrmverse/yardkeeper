@@ -72,6 +72,11 @@ def render(snap, trend=None, grown=()):
     if scratch:
         L += ["", f"Agent scratch space, always kept: {len(scratch)} folders, "
                   f"{size(sum(i['bytes'] or 0 for i in scratch))} (scan --json lists them)"]
+    t = snap.get("temp")
+    if t and (t["scratch_bytes"] or t["top"]):
+        L += ["", f"Temp folders: {size(t['scratch_bytes'] + t['other_bytes'])} "
+                  f"({size(t['scratch_bytes'])} is agent scratch space above; nothing here is offered for removal)"]
+        L += [f"  {size(r['bytes'])}  {r['age_days']:g} d old  {clean(r['path'])}" for r in t["top"][:5] if r["bytes"] >= 50 * 2**20]
     if snap["processes"]:
         L += ["", "Processes worth a look (never stopped automatically):"]
         L += [f"  pid {p['pid']}  {p['finding']}  cpu {p['cpu']:.0f}%" for p in snap["processes"][:10]]
