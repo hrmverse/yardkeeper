@@ -465,7 +465,8 @@ class Board(Base):
         self.assertEqual(board.claims(), [])
 
     def test_claims_are_capped_and_cannot_cover_the_whole_home_or_root(self):
-        for bad in ("/", os.path.expanduser("~"), "/Users"):
+        home = os.path.expanduser("~")
+        for bad in ("/", home, os.path.dirname(home)):
             with self.assertRaises(ValueError):
                 board.claim(bad, "me", "x", 1)
         p = os.path.join(self.tmp, "work")
@@ -477,8 +478,9 @@ class Board(Base):
 
     def test_state_files_are_private_and_a_stuck_lock_times_out(self):
         board.write("x.json", {})
-        self.assertEqual(os.stat(os.path.join(config.home_dir(), "x.json")).st_mode & 0o777, 0o600)
-        self.assertEqual(os.stat(config.home_dir()).st_mode & 0o777, 0o700)
+        if sys.platform != "win32":  # Windows has no POSIX mode bits
+            self.assertEqual(os.stat(os.path.join(config.home_dir(), "x.json")).st_mode & 0o777, 0o600)
+            self.assertEqual(os.stat(config.home_dir()).st_mode & 0o777, 0o700)
         with board.locked("t"):
             with self.assertRaises(TimeoutError):
                 with board.locked("t", wait=0.2):
@@ -499,16 +501,16 @@ class Board(Base):
             return run, calls
         ok = lambda: True
         with self.assertRaisesRegex(approval.NotAPerson, "terminal"):
-            approval.prove_person(run=runner([])[0], isatty=lambda: False, sudo="/bin/sh")
+            approval.prove_person(run=runner([])[0], isatty=lambda: False, sudo=sys.executable)
         # -k, then -n -v succeeds: sudo needs no password, so there is no boundary
         with self.assertRaisesRegex(approval.NotAPerson, "without a password"):
-            approval.prove_person(run=runner([0, 0])[0], isatty=ok, sudo="/bin/sh")
+            approval.prove_person(run=runner([0, 0])[0], isatty=ok, sudo=sys.executable)
         # -k, -n -v fails (good), -v fails: wrong password
         with self.assertRaisesRegex(approval.NotAPerson, "not accepted"):
-            approval.prove_person(run=runner([0, 1, 1])[0], isatty=ok, sudo="/bin/sh")
+            approval.prove_person(run=runner([0, 1, 1])[0], isatty=ok, sudo=sys.executable)
         run, calls = runner([0, 1, 0, 0])
         with mock.patch("builtins.print"):
-            approval.prove_person(run=run, isatty=ok, sudo="/bin/sh")
+            approval.prove_person(run=run, isatty=ok, sudo=sys.executable)
         self.assertEqual(calls[0], ["-k"])
         self.assertEqual(calls[-1], ["-k"])
 
@@ -647,6 +649,7 @@ class Licence(unittest.TestCase):
 
 
 class LinuxProc(unittest.TestCase):
+    @unittest.skipIf(sys.platform == "win32", "/proc and symlinks to folders are POSIX features")
     def test_proc_fallback_reads_cwd_exe_and_fds_of_a_fake_proc_tree(self):
         tmp = os.path.realpath(tempfile.mkdtemp())
         self.addCleanup(rmtree, tmp)
@@ -765,7 +768,8 @@ class WindowsLayer(unittest.TestCase):
             self.assertEqual(system.norm("\\\\?\\UNC\\srv\\share\\x"), "//srv/share/x")
             self.assertTrue(system.inside("C:\\Repo\\Wt", "c:\\repo"))
             self.assertFalse(system.inside("C:\\Repository", "C:\\Repo"))
-        self.assertEqual(system.norm("/a\\b"), "/a\\b")  # a backslash is a file-name character elsewhere
+        if sys.platform != "win32":  # a backslash is an ordinary file-name character elsewhere
+            self.assertEqual(system.norm("/a\\b"), "/a\\b")
 
     def test_no_load_average_never_means_busy(self):
         with mock.patch.object(system.os, "getloadavg", side_effect=AttributeError, create=True):

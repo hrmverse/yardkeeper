@@ -91,7 +91,8 @@ def claims(strict=False):
 
 def claim(path, owner, why, hours):
     path = real(path)
-    if (path in ("/", "/Users", "/home", os.path.expanduser("~")) or os.path.dirname(path) == path
+    home = os.path.expanduser("~")
+    if (path in ("/", "/Users", "/home", home, os.path.dirname(home)) or os.path.dirname(path) == path
             or not os.path.isabs(path)):
         raise ValueError("a claim must name a specific folder, not a whole home or the root")
     hours = max(0.0, min(float(hours), MAX_CLAIM_HOURS))
