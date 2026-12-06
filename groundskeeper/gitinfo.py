@@ -1,3 +1,6 @@
+# Copyright 2026 HrmVerse LLC
+# SPDX-License-Identifier: Apache-2.0
+
 """Evidence about git repositories and worktrees."""
 import os
 import time

@@ -1,3 +1,6 @@
+# Copyright 2026 HrmVerse LLC
+# SPDX-License-Identifier: Apache-2.0
+
 """What changed, who caused it, and when the disk will run low."""
 import json
 import os

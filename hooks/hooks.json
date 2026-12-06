@@ -1,0 +1,6 @@
+{
+  "hooks": {
+    "SessionStart": [{"hooks": [{"type": "command", "command": "PYTHONPATH=\"${CLAUDE_PLUGIN_ROOT}\" python3 -m groundskeeper hook", "timeout": 5}]}],
+    "UserPromptSubmit": [{"hooks": [{"type": "command", "command": "PYTHONPATH=\"${CLAUDE_PLUGIN_ROOT}\" python3 -m groundskeeper hook", "timeout": 5}]}]
+  }
+}

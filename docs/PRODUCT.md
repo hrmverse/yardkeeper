@@ -42,7 +42,7 @@ None of the three tool pages we read described scheduling, forecasting or two-wa
                                                |
                             agent hooks (each session gets its own notices)
                                                |
-                         optional smart layer: an agent following skill/SKILL.md
+                         optional smart layer: an agent following skills/groundskeeper/SKILL.md
 
 ### Key trade-off: where the intelligence sits
 | Option | Cost | Safety | Judgement |

@@ -1,3 +1,6 @@
+# Copyright 2026 HrmVerse LLC
+# SPDX-License-Identifier: Apache-2.0
+
 import argparse
 import json
 import os
@@ -94,12 +97,16 @@ def main(argv=None):
     sub.add_parser("claims")
     sub.add_parser("show", help="details of one item from the last run").add_argument("id")
     sub.add_parser("notices").add_argument("--session", required=True)
+    sub.add_parser("mcp", help="MCP server on stdio (read-only plus claims; never deletes)")
     sub.add_parser("hook", help="agent hook: reads {session_id} on stdin")
     sub.add_parser("schedule", help="show or write the hourly job").add_argument("--write", action="store_true")
     args = p.parse_args(argv)
 
     if args.cmd == "hook":
         return hook()
+    if args.cmd == "mcp":
+        from . import mcp
+        return mcp.serve()
     if args.cmd == "init":
         os.makedirs(config.home_dir(), mode=0o700, exist_ok=True)
         path = os.path.join(config.home_dir(), "config.toml")

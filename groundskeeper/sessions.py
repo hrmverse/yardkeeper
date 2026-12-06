@@ -1,3 +1,6 @@
+# Copyright 2026 HrmVerse LLC
+# SPDX-License-Identifier: Apache-2.0
+
 """Discover running coding agents. Adapters are best-effort: a missing session
 never makes anything safer to delete, because process usage is checked anyway."""
 import glob

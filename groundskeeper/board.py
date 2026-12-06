@@ -1,3 +1,6 @@
+# Copyright 2026 HrmVerse LLC
+# SPDX-License-Identifier: Apache-2.0
+
 """The coordination board: claims that protect paths, and notices to sessions.
 Plain files, so any agent or script can take part."""
 import contextlib

@@ -1,0 +1,7 @@
+{
+  "name": "groundskeeper",
+  "version": "0.1.0",
+  "description": "Keeps a machine shared by coding agents healthy: disk, worktrees, build output. Reports and coordinates; never deletes without a person's approval.",
+  "mcpServers": "./.mcp.json",
+  "hooks": "./hooks/hooks.json"
+}

@@ -26,3 +26,7 @@ Stop it:
   against 0.6-0.9 s normal. So measure 2 mostly reflects the low-priority setting. Most of the
   `du` time is session scratch folders, which are re-sized every run. Open: keep background
   priority and restate the target, and/or cache scratch sizes.
+- Runs 3-5+ (evening): 138 s, 455 s and 984 s under heavy machine load (load per core up to ~113 at 20:21);
+  220 s and 124 s once load fell below 1. No wrong offers seen; nothing removed (auto_clean off).
+- 23:55: scratch folder sizes are now cached for 3 h (`scratch_size_cache_hours`), with a test (36 pass).
+  Not yet committed (waiting for the owner's say-so for follow-up commits).

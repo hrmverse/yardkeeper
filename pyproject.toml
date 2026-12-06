@@ -9,6 +9,9 @@ description = "Keeps a developer machine healthy when many coding agents share i
 requires-python = ">=3.11"
 dependencies = []
 readme = "README.md"
+license = "Apache-2.0"
+license-files = ["LICENSE", "NOTICE"]
+authors = [{name = "HrmVerse LLC"}]
 
 [project.scripts]
 groundskeeper = "groundskeeper.cli:main"
