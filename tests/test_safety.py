@@ -468,6 +468,7 @@ class Board(Base):
         put(os.path.join(config.home_dir(), "history.jsonl"), '1\n{"ts": "x"}\n{"ts": 5, "free": 7}\n')
         self.assertEqual(analyze.history(), [{"ts": 5, "free": 7}])
 
+    @mock.patch.object(approval.sys, "platform", "linux")
     def test_person_proof_refuses_without_terminal_nopasswd_or_wrong_password(self):
         def runner(rcs):
             calls = []
