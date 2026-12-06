@@ -33,14 +33,28 @@ def windows_logon(user, domain, password):
     return bool(ok)
 
 
-def prove_person_windows(isatty, ask=None, logon=windows_logon):
+def windows_identity():
+    """(domain, user) of the account this process runs as, read from the process token. The
+    environment (USERNAME, USERDOMAIN) is not used: a caller could set it to another account."""
+    import ctypes
+    size = ctypes.c_ulong(512)
+    buf = ctypes.create_unicode_buffer(512)
+    if not ctypes.windll.secur32.GetUserNameExW(2, buf, ctypes.byref(size)):  # NameSamCompatible
+        raise NotAPerson("cannot tell which account this is")
+    domain, _, user = buf.value.partition("\\")
+    if not user:
+        raise NotAPerson("cannot tell which account this is")
+    return domain, user
+
+
+def prove_person_windows(isatty, ask=None, logon=windows_logon, identity=None):
     """Windows has no sudo: ask for the account password at the console and check it."""
     import getpass
     if not isatty():
         raise NotAPerson("approval needs a person at a terminal")
     ask = ask or (lambda: getpass.getpass("Enter your Windows account password to approve removals: "))
+    domain, user = (identity or windows_identity)()
     password = ask()
-    user, domain = getpass.getuser(), os.environ.get("USERDOMAIN", ".")
     if not password or not logon(user, domain, password):
         raise NotAPerson("password not accepted (an account with no password cannot approve removals)")
 

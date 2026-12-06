@@ -66,7 +66,9 @@ def all_sessions(cfg, procs):
 def other_sessions(procs):
     found = []
     for p in procs or []:
-        exe = os.path.basename(p["command"].split()[0])
+        cmd = p["command"].strip()
+        first = cmd[1:].split('"', 1)[0] if cmd.startswith('"') else cmd.split(None, 1)[0] if cmd else ""
+        exe = os.path.basename(first.replace("\\", "/")).lower().removesuffix(".exe")
         if exe in OTHER_AGENTS:
             found.append({"agent": exe, "pid": p["pid"], "id": "", "name": f"{exe}-{p['pid']}",
                           "status": "running", "cwd": None})
