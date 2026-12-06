@@ -16,7 +16,8 @@ GIT = ["git", "-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null",
 
 # Repository-level settings that make ordinary git commands run other programs.
 EXECUTES = (r"^(filter\..*\.(clean|smudge|process)|merge\..*\.driver|core\.(sshcommand|gitproxy)|"
-            r"credential\..*helper|remote\..*\.(uploadpack|receivepack))$")
+            r"credential\..*helper|remote\..*\.(uploadpack|receivepack)|"
+            r"diff\..*\.(textconv|command)|diff\.external|core\.(askpass|editor|pager))$")
 
 REGENERABLE = {"node_modules", "target", "build", "dist", ".dart_tool", ".venv", "venv",
                "__pycache__", ".pytest_cache", ".mypy_cache", ".ruff_cache", ".next",
@@ -60,13 +61,22 @@ def discover_repos(roots, depth=2):
 
 
 def list_worktrees(repo):
-    r = git(repo, "worktree", "list", "--porcelain")
+    # -z: a newline inside a path cannot forge another worktree record
+    r = git(repo, "worktree", "list", "--porcelain", "-z")
     if r.rc != 0:
         return None
-    out = []
-    for block in r.out.strip().split("\n\n"):
+    out, blocks, cur = [], [], []
+    for field in r.out.split("\0"):
+        if field:
+            cur.append(field)
+        elif cur:
+            blocks.append(cur)
+            cur = []
+    if cur:
+        blocks.append(cur)
+    for block in blocks:
         w = {"locked": False, "lock_reason": "", "prunable": False, "branch": "", "head": ""}
-        for line in block.splitlines():
+        for line in block:
             key, _, val = line.partition(" ")
             if key == "worktree":
                 w["path"] = real(val)
@@ -110,12 +120,28 @@ def fetch(repo):
     return git(repo, "fetch", "-q", "--no-auto-gc", "--no-recurse-submodules", "origin", timeout=90).rc == 0
 
 
+def never_committed(wt):
+    """True when the branch's own reflog holds nothing but its creation. A missing or
+    expired reflog says nothing, so that counts as not-empty (old work)."""
+    br = git(wt, "symbolic-ref", "-q", "HEAD")
+    if br.rc != 0:
+        return False
+    log = git(wt, "reflog", "show", "--format=%gs", br.out.strip(), "--")
+    lines = [x for x in log.out.splitlines() if x.strip()]
+    return log.rc == 0 and bool(lines) and all(x.startswith("branch: Created") for x in lines)
+
+
 def merge_state(wt, base):
-    """'ancestor' | 'content' (squash-merged) | 'no' | 'unknown'"""
+    """'ancestor' | 'content' (squash-merged) | 'empty' (no commits yet) | 'no' | 'unknown'"""
     if not base:
         return "unknown"
     r = git(wt, "merge-base", "--is-ancestor", "HEAD", base)
     if r.rc == 0:
+        head, tip = git(wt, "rev-parse", "HEAD"), git(wt, "rev-parse", base + "^{commit}")
+        if head.rc != 0 or tip.rc != 0:
+            return "unknown"
+        if head.out.strip() == tip.out.strip() and never_committed(wt):
+            return "empty"  # a branch nobody has committed to yet is not finished work
         return "ancestor"
     if r.rc != 1:
         return "unknown"
@@ -211,10 +237,14 @@ def ignored_entries(wt, extra=()):
 def inspect(repo, wt, base, all_paths, extra=()):
     path = wt["path"]
     e = dict(wt, repo=repo, base=base, stale=False, dirty=None, merged="unknown",
-             stranded=None, hidden=None, ignored=None, submodules=False, nested=False)
+             stranded=None, hidden=None, ignored=None, submodules=False, nested=False,
+             unsafe_config=False)
     gone = is_gone(os.path.join(path, ".git"))
     if wt["prunable"] or gone is not False:
         e["stale"] = True
+        return e
+    if runs_programs(path) is not False:  # a per-worktree config can add filters the main one lacks
+        e["unsafe_config"] = True
         return e
     status = git(path, "status", "--porcelain", "-z", "--untracked-files=all", timeout=120)
     if status.rc == 0:

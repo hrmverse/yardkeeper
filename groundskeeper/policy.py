@@ -11,6 +11,7 @@ Tiers: 1 = provably orphaned and rebuildable (may run unattended if opted in)
 import hashlib
 import os
 import plistlib
+import re
 import time
 
 from .config import real
@@ -62,8 +63,12 @@ def worktree_item(cfg, e, usage, claims, sessions):
             why.append("status unreadable")
         elif e["dirty"]:
             why.append(f"{e['dirty']} uncommitted or untracked files")
+        if e.get("unsafe_config"):
+            why.append("its git config would run other programs")
         if e["merged"] == "no":
             why.append("work not merged")
+        elif e["merged"] == "empty":
+            why.append("no commits yet: not finished work")
         elif e["merged"] == "unknown":
             why.append("merge state unknown")
         if e["stranded"] is None:
@@ -113,6 +118,9 @@ def build_output_item(cfg, repo, wt, rel, usage, claims, locked, sessions=()):
     return item("build-output", path, 2, why, repo=repo, worktree=wt, rel=rel)
 
 
+XCODE_NAME = re.compile(r"[A-Za-z0-9_.+ -]+-[a-z]{28}")
+
+
 def derived_data_item(cfg, path, usage, claims):
     """Xcode build folder; orphaned when the project it was built from is gone."""
     try:
@@ -121,9 +129,17 @@ def derived_data_item(cfg, path, usage, claims):
         if not isinstance(project, str) or not os.path.isabs(project):
             raise ValueError("no absolute project path")
         gone = is_gone(project)
+        if gone:  # the volume that held the project must be present, not merely unmounted
+            top = os.path.dirname(project)
+            while top != "/" and not os.path.lexists(top):
+                top = os.path.dirname(top)
+            if os.stat(top).st_dev != os.stat(os.path.dirname(path)).st_dev:
+                gone = None
     except Exception:  # unreadable or malformed: unknown
         project, gone = "", None
-    if gone is None:
+    if not XCODE_NAME.fullmatch(os.path.basename(path)) or os.path.basename(os.path.dirname(path)) != "DerivedData":
+        why = ["not an Xcode build folder"]
+    elif gone is None:
         why = ["cannot establish which project it belongs to"]
     elif not gone:
         why = ["its project still exists"]

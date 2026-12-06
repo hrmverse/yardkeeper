@@ -66,7 +66,7 @@ def call(name, a):
                 continue
             if a.get("owner") and i.get("owner") != a["owner"]:
                 continue
-            rows.append({k: i.get(k) for k in ("id", "kind", "path", "bytes", "tier", "owner", "reasons")})
+            rows.append({k: i.get(k) for k in ("id", "kind", "path", "bytes", "tier", "owner", "blockers")})
         return _text(json.dumps(rows, ensure_ascii=False), 20000)
     if name == "show":
         by_id = {i["id"]: i for i in _snap()["items"]}
@@ -76,10 +76,12 @@ def call(name, a):
     if name == "notices":
         return "\n".join(board.take(str(a["session_id"]))) or "none"
     if name == "claims":
-        return _text(json.dumps(board.claims(), indent=1), 20000)
+        # no free-text "why": one agent's words must not become another agent's context
+        return _text(json.dumps([{"path": c["path"], "owner": c["owner"], "expires": c["expires"]}
+                                 for c in board.claims()], indent=1), 20000)
     if name == "claim":
         board.claim(a["path"], a["owner"], a["why"], float(a.get("hours", 24)))
-        return "claimed"
+        return "claimed (at most %g hours)" % board.MAX_CLAIM_HOURS
     if name == "release":
         return "released" if board.release(a["path"], a["owner"]) else "no such claim"
     raise KeyError(name)

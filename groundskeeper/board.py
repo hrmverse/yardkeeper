@@ -13,11 +13,28 @@ import time
 from .config import home_dir, real
 
 
-@contextlib.contextmanager
-def locked(name="board"):
+MAX_CLAIM_HOURS = 72.0
+
+
+def private_home():
     os.makedirs(home_dir(), mode=0o700, exist_ok=True)
+    os.chmod(home_dir(), 0o700)  # makedirs leaves an existing folder's mode alone
+
+
+@contextlib.contextmanager
+def locked(name="board", wait=30.0):
+    """A stuck holder must not hang every other caller (the hook has a 5 s budget)."""
+    private_home()
     with open(os.path.join(home_dir(), name + ".lock"), "w") as fh:
-        fcntl.flock(fh, fcntl.LOCK_EX)
+        deadline = time.monotonic() + wait
+        while True:
+            try:
+                fcntl.flock(fh, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                break
+            except BlockingIOError:
+                if time.monotonic() > deadline:
+                    raise TimeoutError(f"{name} is locked by another process")
+                time.sleep(0.05)
         yield
 
 
@@ -31,31 +48,47 @@ def read(name, default):
 
 
 def write(name, data):
-    os.makedirs(home_dir(), mode=0o700, exist_ok=True)
+    private_home()
     target = os.path.join(home_dir(), name)
     tmp = f"{target}.{os.getpid()}.tmp"
-    with open(tmp, "w") as fh:
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w") as fh:
         json.dump(data, fh, indent=1)
+        fh.flush()
+        os.fsync(fh.fileno())
     os.replace(tmp, target)
 
 
-def claims():
+def claims(strict=False):
+    """Active claims. A damaged file stops anything destructive (strict) but must not
+    stop reporting forever; rows that are not well formed are ignored."""
     now = time.time()
-    return [c for c in read("claims.json", []) if c["expires"] > now]
+    try:
+        rows = read("claims.json", [])
+    except ValueError:
+        if strict:
+            raise
+        return []
+    return [c for c in rows if isinstance(c, dict) and isinstance(c.get("path"), str)
+            and isinstance(c.get("expires"), (int, float)) and c["expires"] > now]
 
 
 def claim(path, owner, why, hours):
     path = real(path)
+    if path in ("/", "/Users", "/home", os.path.expanduser("~")) or not os.path.isabs(path):
+        raise ValueError("a claim must name a specific folder, not a whole home or the root")
+    hours = max(0.0, min(float(hours), MAX_CLAIM_HOURS))
     with locked("claims"):
-        kept = [c for c in claims() if not (c["path"] == path and c["owner"] == owner)]
-        kept.append({"path": path, "owner": owner, "why": why, "expires": time.time() + hours * 3600})
+        kept = [c for c in claims(strict=True) if not (c["path"] == path and c["owner"] == owner)]
+        kept.append({"path": path, "owner": clean(owner, 80), "why": clean(why, 200),
+                     "expires": time.time() + hours * 3600})
         write("claims.json", kept)
 
 
 def release(path, owner):
     path = real(path)
     with locked("claims"):
-        before = claims()
+        before = claims(strict=True)
         kept = [c for c in before if not (c["path"] == path and c["owner"] == owner)]
         write("claims.json", kept)
     return len(before) - len(kept)

@@ -38,6 +38,14 @@ checked for availability. Exercised on macOS only; Linux needs `lsof` and is unt
 Add `groundskeeper hook` as a `UserPromptSubmit` hook in your Claude Code settings.
 Each session then receives only its own notices, marked as information rather than approval.
 
+## Approving removals
+
+Removal that needs a person (`groundskeeper approve <id>`, `clean --apply`) asks for your account
+password through `sudo`. An agent running as your user can fake a terminal and read every id, but it
+cannot type your password. If your `sudo` needs no password, approvals are refused: there would be
+no proof of a person. This stops agents that follow instructions; it does not stop code that edits
+the tool or runs `rm` itself (see `docs/REVIEW.md`).
+
 ## MCP server
 
 `groundskeeper mcp` speaks MCP over stdio. Tools: `status`, `items`, `show`, `notices`, `claims`,

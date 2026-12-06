@@ -40,5 +40,5 @@ def render(snap, trend=None, grown=()):
         L += ["", "Processes worth a look (never stopped automatically):"]
         L += [f"  pid {p['pid']}  {p['finding']}  cpu {p['cpu']:.0f}%" for p in snap["processes"][:10]]
     if snap["notes"]:
-        L += [""] + [f"Note: {n}" for n in snap["notes"]]
+        L += [""] + [f"Note: {clean(n, 400)}" for n in snap["notes"]]
     return "\n".join(L) + "\n"

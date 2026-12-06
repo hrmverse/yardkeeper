@@ -2,7 +2,7 @@
   "mcpServers": {
     "groundskeeper": {
       "command": "python3",
-      "args": ["-m", "groundskeeper", "mcp"],
+      "args": ["-P", "-m", "groundskeeper", "mcp"],
       "env": {"PYTHONPATH": "${CLAUDE_PLUGIN_ROOT}"}
     }
   }

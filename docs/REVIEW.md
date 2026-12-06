@@ -41,3 +41,34 @@ full while writing state.
 2. A week of `tick` with `auto_clean = false`; every tier 1 and 2 item checked by hand.
 3. Fault injection: kill during deletion, full disk, unreadable folders.
 4. Second hostile review of policy.py and actions.py.
+
+## Second review (2026-12-06, independent reviewer given only the code)
+
+Seventeen verified findings; all fixed with a regression test each, except the limits listed below.
+
+| # | Finding | Fix |
+|---|---|---|
+| 1 | `clean --apply` deleted with no gate; the skill told agents to run it | needs proof of a person; skill now says previews only |
+| 2 | config, `last_scan.json`, claims are writable by any agent of the same user | auto-clean only touches Xcode-named folders inside a folder called `DerivedData`; state files 0600; `approve` re-verifies against git, not the saved scan |
+| 3 | a typed confirmation or pty is not an approval boundary | `approve` and `clean --apply` need the account password through `sudo -k` / `sudo -v`; refused if sudo needs none (see `approval.py`) |
+| 4 | newline in a worktree path forged a record | `git worktree list --porcelain -z` |
+| 5 | hook and MCP ran with the working directory on `sys.path` | `python3 -P` |
+| 6 | terminal escapes reached the human through notes and errors | cleaned where rendered and where printed |
+| 7, 8 | per-worktree git config could run programs during `approve` | checked per worktree and again at approval; more settings covered |
+| 9 | inherited `GIT_*` variables aimed git at another repository | all `GIT_*` dropped |
+| 10 | a volume mounted at the target would be emptied | mount-point check on the target |
+| 11 | a branch with no commits was announced as finished work | reflog check: "no commits yet" blocks |
+| 12 | orphan detection trusted a missing path on an unmounted volume | nearest existing ancestor must be on the same device |
+| 13 | MCP `items` returned empty reasons | uses `blockers` |
+| 14 | claims could freeze everything or inject text into other agents | cap 72 h, no whole-home or root claims, `why` not shown to other agents |
+| 15 | damaged state files stopped every run | damaged claims stop removal only; bad history rows ignored; fsync |
+| 16 | locks could hang callers; a bad command template crashed | 30 s lock timeout; template errors are refusals |
+| 17 | unescaped paths in the systemd unit | refused if they hold special characters |
+
+Limits that remain, by design or by the nature of one shared user account:
+- An agent running as the same user can still edit this tool or run `rm`. Nothing here stops that.
+  The password proof stops agents that follow instructions; the notices and the skill are the other half.
+- MCP `release` and `notices` identify callers by the names they give. Session identity is not authenticated.
+- In a development checkout the hourly job runs code from a folder agents can write. Install it from a
+  package for a stricter setup.
+- `merge-tree --write-tree` writes objects into the repository (needs git 2.38 or later; older gives "unknown", which keeps).
