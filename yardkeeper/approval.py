@@ -62,7 +62,7 @@ def prove_person_windows(isatty, ask=None, logon=windows_logon, identity=None):
     import getpass
     if not isatty():
         raise NotAPerson("approval needs a person at a terminal: open a terminal window yourself and run the same command there (PowerShell ISE and editor panels do not count; use Command Prompt or a plain PowerShell window)")
-    ask = ask or (lambda: getpass.getpass("Enter your Windows account password to approve removals (nothing shows as you type): "))
+    ask = ask or (lambda: getpass.getpass("Enter your Windows account password to approve removals (nothing shows as you type; wrong tries count towards Windows' lockout limit): "))
     domain, user = (identity or windows_identity)()
     password = ask()
     if os.environ.get("YARDKEEPER_DEBUG"):  # for support: never prints the password itself
