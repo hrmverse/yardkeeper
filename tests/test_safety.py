@@ -550,7 +550,7 @@ class Board(Base):
         os.makedirs(os.path.join(tdir, "big"))
         with open(os.path.join(tdir, "big", "f"), "wb") as fh:
             fh.write(b"x" * 3 * 2**20)
-        os.makedirs(os.path.join(tdir, f"claude-{os.getuid()}"))
+        os.makedirs(os.path.join(tdir, f"claude-{os.getuid() if hasattr(os, 'getuid') else 0}"))
         os.symlink(self.tmp, os.path.join(tdir, "link"))
         cfg = config.Config(roots=self.cfg.roots, temp_roots=[tdir])
         t = scan.temp_report(cfg, {}, True, 5 * 2**30)
