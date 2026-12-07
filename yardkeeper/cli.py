@@ -41,6 +41,11 @@ def tick(cfg):
             if it["kind"] == "idle-process" and it["owner_id"]:
                 keys.add(f"{it['owner_id']}:{it['id']}")
                 board.post(it["owner_id"], it["id"], "idle", cfg.remind_every_hours * 6)
+        for it in snap["items"]:
+            if it["kind"] == "duplicate-jobs":
+                for o in it["owners"]:
+                    keys.add(f"{o['id']}:{it['id']}")
+                    board.post(o["id"], it["id"], "dupe", cfg.remind_every_hours)
         board.drop_resolved(keys)
         text = report.render(snap, trend, grown)
         if done:

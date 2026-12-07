@@ -610,6 +610,41 @@ class Board(Base):
         board.post("a" * 20, mine["id"], "idle", 1)
         self.assertEqual(board.take("a" * 20), [f"{board.PHRASES['idle']}. Details: yardkeeper show {mine['id']}"])
 
+    def test_duplicate_heavy_jobs_need_two_known_owners_and_count_workers_once(self):
+        from yardkeeper import busy, report
+        mk = lambda pid, ppid, cmd: {"pid": pid, "ppid": ppid, "cpu": 50.0, "rss_kb": 1, "etime": "1:00", "command": cmd}
+        sess = [{"pid": 1, "name": "a", "id": "a" * 20}, {"pid": 2, "name": "b", "id": "b" * 20}, {"pid": 3, "name": "c", "id": "c" * 20}]
+        procs = [mk(1, 0, "claude"), mk(2, 0, "claude"), mk(3, 0, "claude"),
+                 mk(10, 1, "python -m pytest -n 4"), mk(11, 10, "python -m pytest worker"), mk(12, 10, "python -m pytest worker"),
+                 mk(20, 2, "pytest tests/x"),
+                 mk(30, 3, "xcodebuild test"),
+                 mk(40, 0, "pytest orphan")]  # no owner: ignored
+        found = busy.duplicate_jobs(procs, sess, me=-1)
+        self.assertEqual([f["kind"] for f in found], ["python tests"])
+        self.assertEqual([o["name"] for o in found[0]["owners"]], ["a", "b"])  # workers did not make 'a' count thrice
+        self.assertEqual(busy.duplicate_jobs(procs[:6] + procs[7:], sess, me=-1), [])  # one owner is not a duplicate
+        it = {"kind": "duplicate-jobs", "program": "python tests", "owners": found[0]["owners"]}
+        self.assertIn("never stops jobs", report.describe(it))
+        board.post("a" * 20, found[0]["id"], "dupe", 1)
+        self.assertIn("same kind of heavy job", board.take("a" * 20)[0])
+
+    def test_memory_and_simulator_notes_are_information_only(self):
+        from yardkeeper import busy, report, system
+        rows = [{"label": "sess-a", "rss_kb": 4 * 2**20}, {"label": "Xcode", "rss_kb": 2 * 2**20}]
+        self.assertIn("only 8% of memory is free", busy.memory_note(8, rows))
+        self.assertIn("sess-a (4.0 GB)", busy.memory_note(8, rows))
+        self.assertEqual(busy.memory_note(40, rows), "")
+        self.assertEqual(busy.memory_note(None, rows), "")  # unknown says nothing
+        u = "0123ABCD-0123-4567-89AB-0123456789AB"
+        procs = [{"command": f"/x/CoreSimulator/Devices/{u}/data/app", "rss_kb": 100}, {"command": f"/x/CoreSimulator/Devices/{u}/y", "rss_kb": 50}]
+        self.assertEqual(busy.simulators(procs), {"count": 1, "rss_kb": 150})
+        snap = {"ts": time.time(), "free": 5 * 2**30, "total": 10 * 2**30, "load_per_core": 0.1, "sessions": [], "items": [],
+                "processes": [], "notes": [], "memory_note": "only 8% of memory is free", "simulators": {"count": 2, "rss_kb": 2**21}}
+        out = report.render(snap)
+        self.assertIn("Memory: only 8%", out)
+        self.assertIn("never touched", out)
+        self.assertTrue(system.memory_free_percent() is None or 0 <= system.memory_free_percent() <= 100)
+
     def test_review_fixes_for_cursor_and_mcp(self):
         from yardkeeper import mcp, sessions
         # integration files never import from the current folder and carry a timeout

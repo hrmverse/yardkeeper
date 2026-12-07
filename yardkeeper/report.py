@@ -25,6 +25,11 @@ MERGED = {"ancestor": "merged into its main branch", "content": "its changes are
 
 def describe(it):
     """One item in plain words: what it is, why it is kept or offered, what to do."""
+    if it["kind"] == "duplicate-jobs":
+        names = ", ".join(clean(o["name"], 40) for o in it["owners"])
+        return (f"duplicate heavy jobs  {clean(it['program'], 40)}\n  sessions  {names}\n"
+                "  These sessions are each running this kind of job now. Each gets a notice. "
+                "Yardkeeper never stops jobs: the sessions decide who waits.\n")
     if it["kind"] == "idle-process":
         L = [f"idle server  {clean(it['program'], 40)}  pid {it['pid']}",
              f"  idle     about {it['idle_hours']:g} hours, using {size(it['bytes'])} of memory"]
@@ -82,6 +87,14 @@ def render(snap, trend=None, grown=()):
                   f"{size(sum(i['bytes'] or 0 for i in scratch))} (scan --json lists them)"]
     if snap.get("why_busy"):
         L += ["", f"Busy: {clean(snap['why_busy'], 300)}"]
+    if snap.get("memory_note"):
+        L += ["", f"Memory: {clean(snap['memory_note'], 300)}"]
+    sim = snap.get("simulators") or {}
+    if sim.get("count"):
+        L += ["", f"Simulators running: {sim['count']}, about {size(sim['rss_kb'] * 1024)} of memory (for information; never touched)"]
+    for d in (i for i in snap["items"] if i["kind"] == "duplicate-jobs"):
+        L += ["", f"Same heavy job in {len(d['owners'])} sessions: {clean(d['program'], 40)} "
+                  f"({', '.join(clean(o['name'], 30) for o in d['owners'])}); each gets a notice"]
     idle = sorted((i for i in snap["items"] if i["kind"] == "idle-process"), key=lambda i: -i["bytes"])
     if idle:
         L += ["", f"Idle servers (never stopped automatically): {len(idle)}, {size(sum(i['bytes'] for i in idle))} of memory"]

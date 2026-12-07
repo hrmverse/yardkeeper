@@ -182,6 +182,7 @@ def clean(text, limit=300):
 PHRASES = {
     "removable": "finished work: a worktree you appear to own looks safe to remove",
     "held": "a worktree you appear to own is merged but still held",
+    "dupe": "another session is running the same kind of heavy job right now; consider waiting a few minutes",
     "idle": "a server your session appears to have started has been idle for hours",
 }
 
