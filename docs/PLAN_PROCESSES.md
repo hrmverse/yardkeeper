@@ -7,7 +7,7 @@ print the exact stop command for a clearly stuck one, for a person to type.
 
 Phases
 1. DONE: `busy.py` attribution by session, "Busy:" report line when load is high, MCP `busy` tool.
-2. Idle and leaked: flag dev servers, simulators, containers with no live owning session or long idle
+2. DONE for idle dev servers (leaked simulators and containers still open): flag dev servers, simulators, containers with no live owning session or long idle
    (low CPU for hours, no recent file or network activity). Report line + owner notice (fixed phrases in board.PHRASES).
 3. Duplicate heavy work: two sessions running the same heavy command; notify both.
 4. Printed stop command for a clearly stuck process (owner pid known, not protected, not another session's):
