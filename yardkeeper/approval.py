@@ -69,7 +69,7 @@ def prove_person(run=subprocess.run, isatty=lambda: sys.stdin.isatty() and sys.s
         raise NotAPerson("approval needs sudo, which is not installed here")
     run([sudo, "-k"], capture_output=True)
     if run([sudo, "-n", "-v"], capture_output=True).returncode == 0:
-        raise NotAPerson("sudo does not ask for a password on this machine, so Yardkeeper cannot tell a person from a program."
+        raise NotAPerson("sudo accepts you without a password on this machine, so Yardkeeper cannot tell a person from a program."
                          "To use approvals, remove the NOPASSWD line from your sudo settings (run: sudo visudo)")
     print("Enter your account password to approve removals.")
     if run([sudo, "-v", "-p", "Password: "]).returncode != 0:
