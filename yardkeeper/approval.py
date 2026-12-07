@@ -57,12 +57,39 @@ def windows_identity():
     return domain, user
 
 
+def windows_read_password(prompt):
+    """Read a password at the Windows console as one line with echo off, so pasted text arrives
+    whole (getpass reads one keystroke at a time and drops most of a paste over remote desktop).
+    Falls back to getpass if the console cannot be read this way."""
+    import ctypes
+    import getpass
+    from ctypes import wintypes
+    k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    k32.GetStdHandle.restype = wintypes.HANDLE
+    h = k32.GetStdHandle(-10)  # standard input
+    mode = wintypes.DWORD()
+    if not h or not k32.GetConsoleMode(h, ctypes.byref(mode)):
+        return getpass.getpass(prompt)
+    sys.stdout.write(prompt)
+    sys.stdout.flush()
+    k32.SetConsoleMode(h, mode.value & ~0x0004)  # ENABLE_ECHO_INPUT off; line input stays on
+    try:
+        buf = ctypes.create_unicode_buffer(1024)
+        got = wintypes.DWORD()
+        if not k32.ReadConsoleW(h, buf, 1023, ctypes.byref(got), None):
+            return getpass.getpass(prompt)
+        text = buf.value[:got.value]
+    finally:
+        k32.SetConsoleMode(h, mode.value)
+        sys.stdout.write("\n")
+    return text.rstrip("\r\n")
+
+
 def prove_person_windows(isatty, ask=None, logon=windows_logon, identity=None):
     """Windows has no sudo: ask for the account password at the console and check it."""
-    import getpass
     if not isatty():
         raise NotAPerson("approval needs a person at a terminal: open a terminal window yourself and run the same command there (PowerShell ISE and editor panels do not count; use Command Prompt or a plain PowerShell window)")
-    ask = ask or (lambda: getpass.getpass("Enter your Windows account password to approve removals (nothing shows as you type; wrong tries count towards Windows' lockout limit): "))
+    ask = ask or (lambda: windows_read_password("Enter your Windows account password to approve removals (nothing shows as you type; wrong tries count towards Windows' lockout limit): "))
     domain, user = (identity or windows_identity)()
     password = ask()
     if os.environ.get("YARDKEEPER_DEBUG"):  # for support: never prints the password itself
