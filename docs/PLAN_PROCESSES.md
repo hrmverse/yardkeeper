@@ -14,3 +14,5 @@ Phases
    text only, never executed by Yardkeeper; never for system, protected or other users' processes.
 5. Forecast memory pressure.
 Rules: unknown = keep; owners unproven = no notice; notices carry no command text or paths.
+
+Update 2026-12-06: phase 3 (duplicate heavy jobs, notice to each owner) and phase 5 (memory note when under 15% free, with largest holders; no forecast yet) done. Running simulators are counted for information only. Leaked containers deliberately not built: Docker also hosts CI and other projects, so Yardkeeper cannot tell whose they are. Phase 4 (printed kill line) is part of the idle-server report.

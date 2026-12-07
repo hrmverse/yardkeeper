@@ -243,6 +243,21 @@ def processes():
     return rows
 
 
+def memory_free_percent():
+    """Percent of memory the system can still hand out, or None when it cannot be told."""
+    try:
+        if sys.platform == "darwin":
+            m = re.search(r"free percentage:\s*(\d+)%", run(["memory_pressure", "-Q"], timeout=10).out)
+            return int(m.group(1)) if m else None
+        if sys.platform.startswith("linux"):
+            with open("/proc/meminfo") as fh:
+                info = dict(line.split(":", 1) for line in fh if ":" in line)
+            return round(int(info["MemAvailable"].split()[0]) * 100 / int(info["MemTotal"].split()[0]))
+    except (OSError, KeyError, ValueError, ZeroDivisionError):
+        pass
+    return None
+
+
 class Usage:
     """Which paths running processes are using: open files, working directories
     and command lines."""

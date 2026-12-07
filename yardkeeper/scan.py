@@ -10,7 +10,7 @@ import time
 
 from . import board, busy as busy_mod, gitinfo, policy, sessions as agents
 from .config import real
-from .system import Usage, dir_size, free_bytes, is_link, load_per_core, processes, total_bytes
+from .system import Usage, dir_size, free_bytes, is_link, load_per_core, memory_free_percent, processes, total_bytes
 
 
 SESSION_DIR = re.compile(r"[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}")
@@ -135,12 +135,16 @@ def scan(cfg, sizes=True, usage=None):
         it = policy.item("idle-process", f"pid {f['pid']}", 0, ["a long-idle program: only a person or its session may stop it"])
         it.update(f, bytes=f["rss_kb"] * 1024, owner_evidence="runs under its session" if f["owner"] else "")
         items.append(it)
+    for d in busy_mod.duplicate_jobs(procs, live):
+        it = policy.item("duplicate-jobs", d["kind"], 0, ["advice only: Yardkeeper never stops a job"])
+        it.update(id=d["id"], program=d["kind"], owners=d["owners"], owner="", owner_id="", owner_evidence="")
+        items.append(it)
     busy = load_per_core() > cfg.max_load_per_core
     if busy:
         notes.append("machine is busy: sizes not measured this time")
     cache = board.read("sizes.json", {})
     for it in items:
-        if it["kind"] == "idle-process":
+        if it["kind"] in ("idle-process", "duplicate-jobs"):
             continue
         s, how = agents.owner_of(it["path"], live, it.get("lock_reason", ""))
         it["owner"], it["owner_id"], it["owner_evidence"] = (s["name"], s["id"], how) if s else ("", "", "")
@@ -164,6 +168,8 @@ def scan(cfg, sizes=True, usage=None):
     probe = real(cfg.roots[0]) if cfg.roots else os.path.expanduser("~")
     return {"ts": time.time(), "free": free_bytes(probe), "total": total_bytes(probe),
             "load_per_core": load_per_core(), "sessions": live, "items": items, "notes": notes, "temp": temp,
+            "memory_note": busy_mod.memory_note(memory_free_percent(), busy_mod.attribute(procs, live)),
+            "simulators": busy_mod.simulators(procs),
             "why_busy": busy_mod.why_busy(busy_mod.attribute(procs, live), load_per_core(), os.cpu_count() or 1)
             if load_per_core() > cfg.max_load_per_core else "",
             "processes": process_findings(procs, gone)}
