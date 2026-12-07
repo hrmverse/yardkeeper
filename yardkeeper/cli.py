@@ -106,7 +106,7 @@ def start(roots):
         print("Looking in: " + ", ".join(roots) + f"\n(saved to {path}; change it any time)\n")
         cfg = config.load()
     print("Scanning. This only reads; on a large machine the first run can take a few minutes.\n")
-    snap = scan(cfg, progress=lambda m: print("  " + m, file=sys.stderr, flush=True))
+    snap = scan(cfg, ignore_busy=True, progress=lambda m: print("  " + m, file=sys.stderr, flush=True))
     print(file=sys.stderr)
     board.write(LAST, snap)  # so `show <id>` works right away
     print(report.render(snap))

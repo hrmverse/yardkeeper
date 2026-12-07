@@ -20,6 +20,12 @@ write down every moment of confusion, fix it, add a regression test, repeat unti
 - `schedule` dumped a plist -> plain two-step explanation; `--show` prints the files.
 - `clean` without `--apply` ended without saying nothing was removed -> says so, and how to proceed.
 
+## Pass 2 (2026-12-06, small and busy machine, empty result) found and fixed
+- On a busy machine the first run showed no sizes, so no value -> `start` measures anyway (the user is waiting for it).
+- "0 MB of scratch" when sizes were skipped -> says "size not measured this time".
+- "Sizes skipped" and "Note: machine is busy" said the same thing twice -> once, with what to do ("run scan again when quieter").
+- A report with nothing to offer ended silently -> "Nothing to clean up right now: everything found is in use, unfinished or too new to remove."
+
 ## Still open (next passes)
 - First run is slow on very large machines (size measuring); consider showing a partial report early.
 - Install: repo is private, no PyPI/pipx yet (needs owner's yes to publish).
