@@ -565,6 +565,14 @@ class Board(Base):
         self.assertIn("Temp folders", out)
         self.assertIn("nothing here is offered for removal", out)
 
+    def test_approve_needs_no_repository_folders(self):
+        # approve works from the last scan; with no roots it must reach the password step, not stop early
+        from yardkeeper import approval, cli
+        with mock.patch.object(config, "detect_roots", return_value=[]), \
+                mock.patch.object(approval, "prove_person", side_effect=approval.NotAPerson("asked for a person")):
+            with self.assertRaisesRegex(SystemExit, "asked for a person"):
+                cli.main(["approve", "abc"])
+
     def test_temp_report_can_be_switched_off(self):
         from yardkeeper import scan
         cfg = config.Config(roots=self.cfg.roots, temp_report=False)

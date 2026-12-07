@@ -315,7 +315,7 @@ def main(argv=None):
         if offered and not args.apply:
             print("\nNothing was removed. To remove these: yardkeeper clean --apply   (asks for your account password)")
         return 0
-    if not cfg.roots:
+    if not cfg.roots and args.cmd in ("scan", "tick"):  # approve and the rest work from the last scan
         cfg.roots = config.detect_roots()  # nothing saved: look in the usual places, this run only
         if not cfg.roots:
             raise SystemExit("I could not find your repositories. Run: yardkeeper start --root ~/path/to/repos")
