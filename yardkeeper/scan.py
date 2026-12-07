@@ -97,7 +97,9 @@ def process_findings(procs, gone_roots):
     return out
 
 
-def scan(cfg, sizes=True, usage=None):
+def scan(cfg, sizes=True, usage=None, progress=None):
+    say = progress or (lambda msg: None)
+    say("Looking at running programs and open files...")
     usage = usage or Usage.collect()
     claims = board.claims()
     procs = processes()
@@ -105,7 +107,9 @@ def scan(cfg, sizes=True, usage=None):
     items, notes, gone = [], [], []
     if usage.paths is None:
         notes.append("process usage unavailable (is lsof installed?): everything is kept")
-    for repo in gitinfo.discover_repos(cfg.roots):
+    repos = list(gitinfo.discover_repos(cfg.roots))
+    say(f"Checking {len(repos)} repositories and their worktrees...")
+    for repo in repos:
         if gitinfo.runs_programs(repo) is not False:
             notes.append(f"skipped {repo}: its git config would run other programs")
             continue
@@ -142,6 +146,7 @@ def scan(cfg, sizes=True, usage=None):
     busy = load_per_core() > cfg.max_load_per_core
     if busy:
         notes.append("machine is busy: sizes not measured this time")
+    say("Measuring sizes (the slow part; later runs reuse these)...")
     cache = board.read("sizes.json", {})
     for it in items:
         if it["kind"] in ("idle-process", "duplicate-jobs"):

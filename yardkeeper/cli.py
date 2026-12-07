@@ -105,15 +105,21 @@ def start(roots):
         safe_write(path, config.SAMPLE.format(roots=", ".join(json.dumps(r) for r in roots)))
         print("Looking in: " + ", ".join(roots) + f"\n(saved to {path}; change it any time)\n")
         cfg = config.load()
-    print("Scanning. This reads only, and can take a minute on a large machine...\n")
-    snap = scan(cfg)
+    print("Scanning. This only reads; on a large machine the first run can take a few minutes.\n")
+    snap = scan(cfg, progress=lambda m: print("  " + m, file=sys.stderr, flush=True))
+    print(file=sys.stderr)
     board.write(LAST, snap)  # so `show <id>` works right away
     print(report.render(snap))
-    print("Next steps (each one is optional):\n"
-          "  yardkeeper show <id>        why something is kept or offered\n"
-          "  yardkeeper schedule --write then the printed command: runs this report hourly in the background\n"
-          "  yardkeeper approve <id>     remove one reviewed item; asks for your account password\n"
-          "Nothing was removed and nothing was installed.")
+    offered = next((i["id"] for t in (1, 2) for i in snap["items"] if i["tier"] == t), None)
+    eg = offered or next((i["id"] for i in snap["items"]), "<id>")
+    rows = [(f"yardkeeper show {eg}", "why something is kept or offered")]
+    if offered:
+        rows.append((f"yardkeeper approve {offered}", "remove that one item; asks for your account password"))
+    rows.append(("yardkeeper schedule --write", "then run the command it prints: this report every hour"))
+    print("Next steps (each one is optional):")
+    for cmd, why in rows:
+        print(f"  {cmd:<34}{why}")
+    print("Nothing was removed and nothing was installed.")
     return 0
 
 
@@ -182,23 +188,25 @@ def setup(agent, write):
 def find(ids):
     snap = board.read(LAST, None)
     if not snap:
-        raise SystemExit("run `yardkeeper tick` first")
+        raise SystemExit("No scan yet. Run `yardkeeper start` first (it only reads).")
     by_id = {i["id"]: i for i in snap["items"]}
     missing = [i for i in ids if i not in by_id]
     if missing:
-        raise SystemExit(f"unknown ids: {', '.join(missing)}")
+        raise SystemExit(f"No item with id {', '.join(missing)} in the last scan. Ids change when things are removed or move; "
+                         "run `yardkeeper scan` to see current ones.")
     return [by_id[i] for i in ids]
 
 
 def main(argv=None):
     p = argparse.ArgumentParser(prog="yardkeeper", description="Keeps a shared developer machine healthy.")
     p.add_argument("--version", action="version", version=__version__)
-    sub = p.add_subparsers(dest="cmd", required=True)
+    sub = p.add_subparsers(dest="cmd")
     sub.add_parser("init", help="write a starter config").add_argument("--root", action="append", required=True)
     s = sub.add_parser("scan", help="read-only report")
     s.add_argument("--json", action="store_true")
     s.add_argument("--no-sizes", action="store_true")
     s.add_argument("--no-fetch", action="store_true")
+    s.add_argument("--all", action="store_true", help="list every kept item, not just the largest")
     st0 = sub.add_parser("start", help="first run with no setup: find repositories, show what it sees")
     st0.add_argument("--root", action="append", default=[], help="a folder of repositories (default: detected)")
     sub.add_parser("tick", help="hourly run: scan, analyse, notify, report")
@@ -221,8 +229,17 @@ def main(argv=None):
     st = sub.add_parser("setup", help="show (or write) the agent integration files")
     st.add_argument("agent", choices=("cursor",))
     st.add_argument("--write", action="store_true", help="write files that do not exist yet")
-    sub.add_parser("schedule", help="show or write the hourly job").add_argument("--write", action="store_true")
+    sc = sub.add_parser("schedule", help="set up the hourly read-only report")
+    sc.add_argument("--write", action="store_true", help="save the schedule files")
+    sc.add_argument("--show", action="store_true", help="print the files instead of saving them")
     args = p.parse_args(argv)
+    if args.cmd is None:
+        print("Yardkeeper keeps a machine shared by coding agents healthy: it finds finished worktrees and build\n"
+              "output, shows why everything else is kept, and removes nothing without your approval.\n\n"
+              "Start here (reads only, takes a few minutes the first time):\n"
+              "  python3 -m yardkeeper start\n\n"
+              "All commands: python3 -m yardkeeper --help")
+        return 0
 
     if args.cmd == "hook":
         return hook(args.agent)
@@ -266,9 +283,16 @@ def main(argv=None):
             if args.write:
                 safe_write(path, body, replace=True, encoding="utf-16" if path.endswith(".xml") else None)
                 print("wrote", path)
-            else:
+            elif args.show:
                 print(f"# {path}\n{body}")
-        print("To start it:", load_cmd)
+        if args.write:
+            print("\nThat only saves the schedule. To start it (runs this report every hour; it deletes nothing):\n  " + load_cmd)
+        else:
+            print("This sets up an hourly read-only report in the background; it deletes nothing.\n"
+                  "  1. yardkeeper schedule --write      saves the schedule files\n"
+                  f"  2. {load_cmd}\n"
+                  "     (printed again after step 1)\n"
+                  "To read the files before saving them: yardkeeper schedule --show")
         return 0
     if args.cmd == "clean":  # needs no repository scan
         if args.apply:
@@ -276,7 +300,10 @@ def main(argv=None):
                 approval.prove_person()
             except approval.NotAPerson as exc:
                 raise SystemExit(str(exc))
-        for it in [i for i in derived_data_items(cfg, Usage.collect(), board.claims()) if i["tier"] == 1]:
+        offered = [i for i in derived_data_items(cfg, Usage.collect(), board.claims()) if i["tier"] == 1]
+        if not offered:
+            print("Nothing to remove: no orphaned build folders found.")
+        for it in offered:
             if not args.apply:
                 print("would remove", board.clean(it["path"]))
                 continue
@@ -285,6 +312,8 @@ def main(argv=None):
                 print("removed", board.clean(it["path"]))
             except (actions.Refused, OSError) as exc:
                 print("kept", board.clean(it["path"]), "-", board.clean(exc))
+        if offered and not args.apply:
+            print("\nNothing was removed. To remove these: yardkeeper clean --apply   (asks for your account password)")
         return 0
     if not cfg.roots:
         cfg.roots = config.detect_roots()  # nothing saved: look in the usual places, this run only
@@ -296,7 +325,7 @@ def main(argv=None):
         if args.no_fetch:
             cfg.fetch = False
         snap = scan(cfg, sizes=not args.no_sizes)
-        print(json.dumps(snap, indent=1) if args.json else report.render(snap), end="")
+        print(json.dumps(snap, indent=1) if args.json else report.render(snap, full=args.all), end="")
     elif args.cmd == "tick":
         print(tick(cfg), end="")
     elif args.cmd == "approve":

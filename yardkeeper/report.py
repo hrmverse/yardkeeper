@@ -51,9 +51,14 @@ def describe(it):
     return "\n".join(L) + "\n"
 
 
-def render(snap, trend=None, grown=()):
-    L = [f"Free {size(snap['free'])} of {size(snap['total'])} | load per core {snap['load_per_core']:.1f}"
-         f" | agent sessions {len(snap['sessions'])}"]
+def calm(load):
+    return "quiet" if load < 1 else "busy" if load < 3 else "very busy"
+
+
+def render(snap, trend=None, grown=(), full=False):
+    used = f" ({100 - snap['free'] * 100 // snap['total']}% used)" if snap.get("total") else ""
+    L = [f"Disk: {size(snap['free'])} free of {size(snap['total'])}{used} | machine {calm(snap['load_per_core'])}"
+         f" | {len(snap['sessions'])} agent sessions"]
     safe = total([i for i in snap["items"] if i["tier"] == 1])
     asks = total([i for i in snap["items"] if i["tier"] == 2])
     if safe or asks:
@@ -72,16 +77,22 @@ def render(snap, trend=None, grown=()):
         rows = sorted((i for i in snap["items"] if i["tier"] == tier), key=lambda i: -(i["bytes"] or 0))
         if rows:
             L += ["", f"{title}: {size(total(rows))}"]
-            L += [f"  {i['id']}  {size(i['bytes'])}  {i['kind']}  {clean(i['path'])}" for i in rows[:20]]
-            if len(rows) > 20:
-                L.append(f"  and {len(rows) - 20} smaller ones (scan --json lists all)")
+            big = [i for i in rows if (i["bytes"] or 0) >= 2**20]
+            L += [f"  {i['id']}  {size(i['bytes'])}  {i['kind']}  {clean(i['path'])}" for i in big[:20]]
+            rest = len(rows) - min(len(big), 20)
+            if rest:
+                L.append(f"  and {rest} more, each under 1 MB or beyond the first 20 (yardkeeper scan --all lists every one)")
     held = sorted((i for i in snap["items"] if i["tier"] == 0 and i["kind"] == "worktree"),
                   key=lambda i: -(i["bytes"] or 0))
     scratch = [i for i in snap["items"] if i["tier"] == 0 and i["kind"] == "agent-scratch"]
     if held:
         L += ["", "Kept, and why:"]
+        shown = held if full else held[:6]
         L += [f"  {size(i['bytes'])}  {clean(i['path'])}" + (f"  [{clean(i['owner'])}]" if i["owner"] else "") +
-              f"\n      {clean('; '.join(i['blockers']))}" for i in held[:25]]
+              f"\n      {clean('; '.join(i['blockers']))}" for i in shown]
+        if len(held) > len(shown):
+            L.append(f"  and {len(held) - len(shown)} more, {size(total(held[len(shown):]))} "
+                     "(yardkeeper scan --all lists every one)")
     if scratch:
         L += ["", f"Agent scratch space, always kept: {len(scratch)} folders, "
                   f"{size(sum(i['bytes'] or 0 for i in scratch))} (scan --json lists them)"]
