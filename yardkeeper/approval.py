@@ -65,6 +65,8 @@ def prove_person_windows(isatty, ask=None, logon=windows_logon, identity=None):
     ask = ask or (lambda: getpass.getpass("Enter your Windows account password to approve removals (nothing shows as you type): "))
     domain, user = (identity or windows_identity)()
     password = ask()
+    if os.environ.get("YARDKEEPER_DEBUG"):  # for support: never prints the password itself
+        print(f"[debug] account {domain}\\{user}, {len(password)} characters received", file=sys.stderr)
     if not password or not logon(user, domain, password):
         why = LOGON_ERRORS.get(last_logon_error, f"Windows error {last_logon_error}") if last_logon_error else ""
         raise NotAPerson("password not accepted" + (f" ({why})" if why else "")
