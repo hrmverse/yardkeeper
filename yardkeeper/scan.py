@@ -97,7 +97,7 @@ def process_findings(procs, gone_roots):
     return out
 
 
-def scan(cfg, sizes=True, usage=None, progress=None):
+def scan(cfg, sizes=True, usage=None, progress=None, ignore_busy=False):
     say = progress or (lambda msg: None)
     say("Looking at running programs and open files...")
     usage = usage or Usage.collect()
@@ -143,7 +143,7 @@ def scan(cfg, sizes=True, usage=None, progress=None):
         it = policy.item("duplicate-jobs", d["kind"], 0, ["advice only: Yardkeeper never stops a job"])
         it.update(id=d["id"], program=d["kind"], owners=d["owners"], owner="", owner_id="", owner_evidence="")
         items.append(it)
-    busy = load_per_core() > cfg.max_load_per_core
+    busy = load_per_core() > cfg.max_load_per_core and not ignore_busy
     if busy:
         notes.append("machine is busy: sizes not measured this time")
     say("Measuring sizes (the slow part; later runs reuse these)...")

@@ -65,7 +65,8 @@ def render(snap, trend=None, grown=(), full=False):
         L.append(f"You can reclaim {size(safe + asks)}: {size(safe)} safe to remove, {size(asks)} after your approval"
                  " (nothing is removed without that)")
     if any("sizes not measured" in n for n in snap["notes"]):
-        L.append("Sizes skipped: machine busy, sizes below may be missing or from the last measurement")
+        L.append("Sizes skipped: the machine is busy, so sizes below may be missing or from the last measurement. "
+                 "Run `yardkeeper scan` again when it is quieter.")
     if trend:
         eta = trend["hours_to_floor"]
         L.append(f"Trend {trend['gb_per_hour']:+.1f} GB/h" +
@@ -94,8 +95,10 @@ def render(snap, trend=None, grown=(), full=False):
             L.append(f"  and {len(held) - len(shown)} more, {size(total(held[len(shown):]))} "
                      "(yardkeeper scan --all lists every one)")
     if scratch:
+        measured = [i for i in scratch if i["bytes"] is not None]
         L += ["", f"Agent scratch space, always kept: {len(scratch)} folders, "
-                  f"{size(sum(i['bytes'] or 0 for i in scratch))} (scan --json lists them)"]
+                  + (size(sum(i['bytes'] for i in measured)) if measured else "size not measured this time")
+                  + " (scan --json lists them)"]
     if snap.get("why_busy"):
         L += ["", f"Busy: {clean(snap['why_busy'], 300)}"]
     if snap.get("memory_note"):
@@ -119,6 +122,9 @@ def render(snap, trend=None, grown=(), full=False):
     if snap["processes"]:
         L += ["", "Processes worth a look (never stopped automatically):"]
         L += [f"  pid {p['pid']}  {p['finding']}  cpu {p['cpu']:.0f}%" for p in snap["processes"][:10]]
-    if snap["notes"]:
-        L += [""] + [f"Note: {clean(n, 400)}" for n in snap["notes"]]
+    notes = [n for n in snap["notes"] if "sizes not measured" not in n]
+    if notes:
+        L += [""] + [f"Note: {clean(n, 400)}" for n in notes]
+    if not any(i["tier"] in (1, 2) for i in snap["items"]):
+        L += ["", "Nothing to clean up right now: everything found is in use, unfinished or too new to remove."]
     return "\n".join(L) + "\n"

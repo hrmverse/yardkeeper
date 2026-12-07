@@ -537,7 +537,8 @@ class Board(Base):
         snap = {"ts": time.time(), "free": 5 * 2**30, "total": 10 * 2**30, "load_per_core": 0.1, "sessions": [],
                 "items": scratch, "processes": [], "notes": ["machine is busy: sizes not measured this time"]}
         out = report.render(snap)
-        self.assertIn("Sizes skipped: machine busy", out)
+        self.assertIn("Sizes skipped: the machine is busy", out)
+        self.assertNotIn("Note: machine is busy", out)  # said once, not twice
         self.assertIn("30 folders, 30.0 GB", out)
         self.assertNotIn("/x/scratch1", out)
         snap["notes"] = []
@@ -666,6 +667,7 @@ class Board(Base):
         self.assertIn("machine quiet", short)
         self.assertNotIn("load per core", short)
         # tiny offered items are folded, not listed
+        self.assertIn("Nothing to clean up right now", short)  # an empty result still says something
         tiny = [{"id": "t1", "kind": "orphan-build", "path": "/x/tiny", "tier": 1, "bytes": 0, "owner": "", "blockers": []}]
         out = report.render(dict(snap, items=tiny))
         self.assertNotIn("/x/tiny", out)
