@@ -31,9 +31,8 @@ write down every moment of confusion, fix it, add a regression test, repeat unti
 - The slow stage names how many folders it is measuring and prints progress every 15, so a long first run is not silent.
 - README gives a pipx-from-git install line while the repo is private.
 
-## Still open (next passes)
-- First run is slow on very large machines (size measuring); consider showing a partial report early.
-- Install: repo is private, no PyPI/pipx yet (needs owner's yes to publish).
-- Real-machine checks of Windows `approve` and Cursor setup (owner).
-- Pass 2: read every message a person can see (approve prompts, hook notices, MCP text) for tone and clarity;
-  check the report on a small laptop with few repositories, and with zero findings (empty state).
+## Still open
+- Needs the owner's yes: make the repo public, publish to PyPI (so `pipx install yardkeeper` works).
+- Real-machine checks (owner): Windows `approve`, Cursor `setup cursor --write`.
+- CI is green on all four systems after the Windows test fix (a getuid call in a test).
+- The first run still takes about 2 minutes on a very large machine; it now says what it is measuring and how far along it is.
