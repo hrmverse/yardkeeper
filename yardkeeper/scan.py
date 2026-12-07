@@ -146,9 +146,12 @@ def scan(cfg, sizes=True, usage=None, progress=None, ignore_busy=False):
     busy = load_per_core() > cfg.max_load_per_core and not ignore_busy
     if busy:
         notes.append("machine is busy: sizes not measured this time")
-    say("Measuring sizes (the slow part; later runs reuse these)...")
+    todo = sum(1 for i in items if i["kind"] not in ("idle-process", "duplicate-jobs"))
+    say(f"Measuring sizes of {todo} folders (the slow part; later runs reuse these)...")
     cache = board.read("sizes.json", {})
-    for it in items:
+    for n, it in enumerate(items, 1):
+        if sizes and not busy and n % 15 == 0:
+            say(f"  ...{n} of {len(items)} done")
         if it["kind"] in ("idle-process", "duplicate-jobs"):
             continue
         s, how = agents.owner_of(it["path"], live, it.get("lock_reason", ""))

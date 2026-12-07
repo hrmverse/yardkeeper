@@ -15,8 +15,8 @@ Cursor integration are not yet checked on real machines.
 
 That finds your repositories, saves a safe starting config, and prints what Yardkeeper sees:
 how much you could reclaim, what is held back and why. It deletes nothing and installs nothing.
-(When the project is published you will also be able to run `pipx install yardkeeper` or
-`uvx yardkeeper start`.)
+Or install it once with `pipx install git+https://github.com/hrmverse/yardkeeper` (needs access to the repository
+while it is private). `pipx install yardkeeper` and `uvx yardkeeper start` come when it is published.
 
 Then, only if you want them:
 

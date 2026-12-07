@@ -26,6 +26,11 @@ write down every moment of confusion, fix it, add a regression test, repeat unti
 - "Sizes skipped" and "Note: machine is busy" said the same thing twice -> once, with what to do ("run scan again when quieter").
 - A report with nothing to offer ended silently -> "Nothing to clean up right now: everything found is in use, unfinished or too new to remove."
 
+## Pass 3 (2026-12-06) found and fixed
+- Approval refusals now say what to do (open your own terminal; remove the sudo no-password line; retry), not only what failed.
+- The slow stage names how many folders it is measuring and prints progress every 15, so a long first run is not silent.
+- README gives a pipx-from-git install line while the repo is private.
+
 ## Still open (next passes)
 - First run is slow on very large machines (size measuring); consider showing a partial report early.
 - Install: repo is private, no PyPI/pipx yet (needs owner's yes to publish).

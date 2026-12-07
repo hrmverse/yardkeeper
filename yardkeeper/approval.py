@@ -51,7 +51,7 @@ def prove_person_windows(isatty, ask=None, logon=windows_logon, identity=None):
     """Windows has no sudo: ask for the account password at the console and check it."""
     import getpass
     if not isatty():
-        raise NotAPerson("approval needs a person at a terminal")
+        raise NotAPerson("approval needs a person at a terminal: open a terminal window yourself and run the same command there")
     ask = ask or (lambda: getpass.getpass("Enter your Windows account password to approve removals: "))
     domain, user = (identity or windows_identity)()
     password = ask()
@@ -64,14 +64,14 @@ def prove_person(run=subprocess.run, isatty=lambda: sys.stdin.isatty() and sys.s
     if sys.platform == "win32":
         return prove_person_windows(isatty)
     if not isatty():
-        raise NotAPerson("approval needs a person at a terminal")
+        raise NotAPerson("approval needs a person at a terminal: open a terminal window yourself and run the same command there")
     if not os.path.exists(sudo):
         raise NotAPerson("approval needs sudo, which is not installed here")
     run([sudo, "-k"], capture_output=True)
     if run([sudo, "-n", "-v"], capture_output=True).returncode == 0:
-        raise NotAPerson("sudo accepts you without a password here, so it cannot prove a person is present; "
-                         "remove the NOPASSWD rule to use approvals")
+        raise NotAPerson("sudo does not ask for a password on this machine, so Yardkeeper cannot tell a person from a program."
+                         "To use approvals, remove the NOPASSWD line from your sudo settings (run: sudo visudo)")
     print("Enter your account password to approve removals.")
     if run([sudo, "-v", "-p", "Password: "]).returncode != 0:
-        raise NotAPerson("password not accepted")
+        raise NotAPerson("password not accepted, so nothing was removed. Run the command again to retry")
     run([sudo, "-k"], capture_output=True)  # leave nothing cached for others to reuse
