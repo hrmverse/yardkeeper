@@ -31,8 +31,13 @@ write down every moment of confusion, fix it, add a regression test, repeat unti
 - The slow stage names how many folders it is measuring and prints progress every 15, so a long first run is not silent.
 - README gives a pipx-from-git install line while the repo is private.
 
+## Real Windows check (2026-12-07, Azure test VM, since deleted)
+`approve` now works on Windows Server 2022 from a plain console: password prompt, accept and refuse, lockout reason shown.
+Found and fixed: it stopped for missing repository folders before asking; refusals gave no reason; paste over remote desktop
+delivered one character (now read as one console line); wrong tries count towards Windows lockout (now said in the prompt).
+
 ## Still open
 - Needs the owner's yes: make the repo public, publish to PyPI (so `pipx install yardkeeper` works).
-- Real-machine checks (owner): Windows `approve`, Cursor `setup cursor --write`.
+- Real-machine check (owner): Cursor `setup cursor --write` (writes hooks; not installed on this Mac by decision).
 - CI is green on all four systems after the Windows test fix (a getuid call in a test).
 - The first run still takes about 2 minutes on a very large machine; it now says what it is measuring and how far along it is.
