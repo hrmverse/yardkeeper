@@ -56,7 +56,7 @@ def temp_report(cfg, cache, measure, scratch_bytes):
                 continue
             if e.is_symlink() or (me is not None and st.st_uid != me) or not (e.is_dir(follow_symlinks=False) or e.is_file(follow_symlinks=False)):
                 continue
-            if e.is_dir(follow_symlinks=False) and me is not None and e.name == f"claude-{me}":
+            if e.is_dir(follow_symlinks=False) and (e.name == f"claude-{me}" if me is not None else e.name.startswith("claude")):
                 continue
             if e.is_dir(follow_symlinks=False):
                 old = cache.get(e.path)
