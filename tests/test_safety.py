@@ -645,6 +645,31 @@ class Board(Base):
         self.assertIn("never touched", out)
         self.assertTrue(system.memory_free_percent() is None or 0 <= system.memory_free_percent() <= 100)
 
+    def test_first_run_friction_fixes(self):
+        from yardkeeper import report
+        # no command: a welcome that names the one command to run, not an argparse error
+        buf = io.StringIO()
+        with redirect_stdout(buf):
+            self.assertEqual(cli.main([]), 0)
+        self.assertIn("yardkeeper start", buf.getvalue())
+        # a long kept list is cut to the largest few unless asked, and the cut says how to see the rest
+        held = [{"id": f"h{n}", "kind": "worktree", "path": f"/x/w{n}", "tier": 0, "bytes": (30 - n) * 2**20,
+                 "owner": "", "blockers": ["work not merged"]} for n in range(20)]
+        snap = {"ts": time.time(), "free": 5 * 2**30, "total": 10 * 2**30, "load_per_core": 0.1, "sessions": [],
+                "items": held, "processes": [], "notes": []}
+        short = report.render(snap)
+        self.assertIn("and 14 more", short)
+        self.assertIn("scan --all", short)
+        self.assertNotIn("/x/w19", short)
+        self.assertIn("/x/w19", report.render(snap, full=True))
+        # plain-words header: no jargon number for load
+        self.assertIn("machine quiet", short)
+        self.assertNotIn("load per core", short)
+        # tiny offered items are folded, not listed
+        tiny = [{"id": "t1", "kind": "orphan-build", "path": "/x/tiny", "tier": 1, "bytes": 0, "owner": "", "blockers": []}]
+        out = report.render(dict(snap, items=tiny))
+        self.assertNotIn("/x/tiny", out)
+
     def test_review_fixes_for_cursor_and_mcp(self):
         from yardkeeper import mcp, sessions
         # integration files never import from the current folder and carry a timeout
