@@ -351,6 +351,7 @@ def main(argv=None):
         if args.no_fetch:
             cfg.fetch = False
         snap = scan(cfg, sizes=not args.no_sizes)
+        board.write(LAST, snap)  # the ids it prints must work with `show` and `approve` afterwards
         print(json.dumps(snap, indent=1) if args.json else report.render(snap, full=args.all), end="")
     elif args.cmd == "tick":
         print(tick(cfg), end="")

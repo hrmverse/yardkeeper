@@ -266,6 +266,18 @@ class ParallelScan(Base):
             self.assertEqual(scan.workers(self.cfg, load=0.2), 1)
 
 
+class ScanIsRemembered(Base):
+    def test_ids_printed_by_scan_can_be_shown_and_approved_afterwards(self):
+        age(self.wt)
+        out = io.StringIO()
+        with redirect_stdout(out), mock.patch.object(scan, "load_per_core", return_value=0.1):
+            cli.main(["scan", "--no-fetch", "--json"])
+        printed = [i["id"] for i in json.loads(out.getvalue())["items"] if i["kind"] == "worktree"]
+        self.assertTrue(printed)
+        saved = board.read("last_scan.json", None)
+        self.assertEqual([i["id"] for i in saved["items"] if i["kind"] == "worktree"], printed)
+
+
 class ReviewFindings(Base):
     """One regression test per data-loss path found in the 2026-12-05 hostile review."""
 
