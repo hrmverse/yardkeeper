@@ -19,7 +19,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 AGENTS = ("claude", "cursor", "codex", "gemini", "copilot", "devin", "opencode")
 # program: (arguments that list servers, does listing also start the server and report it connected?)
 CHECKS = {"claude": (["mcp", "list"], True), "codex": (["mcp", "list"], False),
-          "gemini": (["mcp", "list"], False), "copilot": (["mcp", "list"], False),
+          "gemini": (["mcp", "list"], True), "copilot": (["mcp", "list"], False),
           "opencode": (["mcp", "list"], True)}
 ANSI = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
 
@@ -79,7 +79,11 @@ def main():
                     failures.append(agent + " not installed")
                 continue
             version = run([program, "--version"], env, base)[1].strip().splitlines()[:1]
-            code, out = run([program, *args], env, base)
+            child = env
+            if agent == "codex" and sys.platform == "win32":
+                # Codex asks Windows for the user folder and ignores HOME and USERPROFILE
+                child = dict(env, CODEX_HOME=os.path.join(base, ".codex"))
+            code, out = run([program, *args], child, base)
             print("---- %s %s, %s: %s (exit %s)\n%s" % (agent, version, stage, " ".join(args), code, out.strip()[:1500]))
             if stage == "connected":
                 results[agent] = "sees it" if seen(out, must_connect) else "DOES NOT see it"
@@ -88,6 +92,9 @@ def main():
             elif results.get(agent) == "sees it" and seen(out, False):
                 failures.append(agent + " still lists the server after uninstall")
 
+    # Gemini starts no server from an untrusted folder; trust the throwaway one so it really connects
+    with open(os.path.join(base, ".gemini", "trustedFolders.json"), "w", encoding="utf-8") as fh:
+        json.dump({base: "TRUST_FOLDER", os.path.realpath(base): "TRUST_FOLDER"}, fh)
     ask_programs("connected")
     code, out = run([sys.executable, os.path.join(ROOT, "install.py"), "--uninstall"], env, base, 600)
     print(out)
