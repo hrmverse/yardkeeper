@@ -270,6 +270,12 @@ class ScanIsRemembered(Base):
     def test_ids_printed_by_scan_can_be_shown_and_approved_afterwards(self):
         age(self.wt)
         out = io.StringIO()
+        # only this test's own repository: the settings name it, and nothing else is looked at
+        state = os.path.join(self.tmp, "state")
+        os.makedirs(state, exist_ok=True)
+        put(os.path.join(state, "config.toml"),
+            'roots = [%s]\ntemp_report = false\nderived_data = %s\nclaude_dir = %s\n'
+            % (json.dumps(self.cfg.roots[0]), json.dumps(self.cfg.derived_data), json.dumps(self.cfg.claude_dir)))
         with redirect_stdout(out), mock.patch.object(scan, "load_per_core", return_value=0.1):
             cli.main(["scan", "--no-fetch", "--json"])
         printed = [i["id"] for i in json.loads(out.getvalue())["items"] if i["kind"] == "worktree"]
