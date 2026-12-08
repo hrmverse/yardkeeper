@@ -1,0 +1,35 @@
+# Do the real agent programs see Yardkeeper after setup, on all three systems? No logins or keys.
+name: agents
+on:
+  workflow_dispatch:
+  push:
+    paths: ["install.py", "yardkeeper/agents.py", "scripts/agents_live.py", ".github/workflows/agents.yml"]
+permissions:
+  contents: read
+jobs:
+  live:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: install the agent programs
+        timeout-minutes: 8
+        shell: bash
+        run: |
+          for p in @anthropic-ai/claude-code @openai/codex @google/gemini-cli @github/copilot opencode-ai; do
+            npm install -g "$p" || echo "::warning::could not install $p"
+          done
+      - run: python scripts/agents_live.py --require claude,codex,gemini,copilot,opencode
+        timeout-minutes: 12
