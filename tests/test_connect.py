@@ -156,8 +156,10 @@ class Connect(TempHome):
         mcp = subprocess.run([server["command"], *server["args"]], input=hello, capture_output=True, text=True,
                              cwd=self.home, env=env, timeout=30)
         self.assertIn('"serverInfo"', mcp.stdout, mcp.stderr)
-        ran = subprocess.run(hook["command"], shell=True, input="{}", capture_output=True, text=True,
-                             cwd=self.home, env=env, timeout=30)
+        # run it the way Cursor does: PowerShell on Windows, a POSIX shell elsewhere
+        shell = ["powershell", "-NoProfile", "-Command"] if sys.platform == "win32" else ["/bin/sh", "-c"]
+        ran = subprocess.run([*shell, hook["command"]], input="{}", capture_output=True, text=True,
+                             cwd=self.home, env=env, timeout=90)
         self.assertEqual((ran.returncode, ran.stderr), (0, ""))
         self.assertIn("-P", hook["command"])
 
