@@ -1,4 +1,5 @@
 {
+  "description": "Yardkeeper: keeps a machine shared by coding agents healthy.",
   "name": "hrmverse",
   "owner": {"name": "HrmVerse LLC"},
   "plugins": [

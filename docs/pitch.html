@@ -163,12 +163,12 @@ pre.term{background:var(--term-bg);color:var(--term-ink);border-radius:10px;padd
 .btn{display:inline-block;background:var(--accent);color:var(--accent-ink);padding:12px 20px;border-radius:10px;text-decoration:none;font-weight:600;margin-right:10px}
 @media print{.nav{display:none}section{padding-block:24px}}
 </style></head><body>
-<div class="nav"><div class="wrap"><a href="#usecases">Use cases</a><a href="#model">How it is used</a><a href="#value">Value</a><a href="#sales">Sales pitch</a><a href="#marketing">Marketing</a><a href="#status">What is proven</a></div></div>
+<div class="nav"><div class="wrap"><a href="#usecases">Use cases</a><a href="#model">How it is used</a><a href="#intelligence">Intelligence</a><a href="#value">Value</a><a href="#sales">Sales pitch</a><a href="#marketing">Marketing</a><a href="#status">What is proven</a></div></div>
 
 <section><div class="wrap">
 <span class="tag t-safe">SAFE</span><span class="tag t-ask">ASK</span><span class="tag t-kept">KEPT</span>
 <h1 style="margin-top:18px">Many coding agents. One machine. Nothing lost, nothing full.</h1>
-<p class="lede">Yardkeeper watches the disk, the worktrees, the build folders and the processes on a machine that coding agents share. It shows what is safe to remove, why everything else is kept, and tells the sessions that own finished work. It never removes anything without a person.</p>
+<p class="lede">Yardkeeper watches the disk, the worktrees, the build folders and the processes on a machine that coding agents share. It shows what is safe to remove, why everything else is kept, and tells the sessions that own finished work. By default it removes nothing without a person.</p>
 <p style="margin-top:20px"><a class="btn" href="#sales">The pitch</a><a class="btn" style="background:var(--surface);color:var(--ink);border:1px solid var(--line)" href="#usecases">Use cases</a></p>
 </div></section>
 
@@ -187,9 +187,9 @@ pre.term{background:var(--term-bg);color:var(--term-ink);border-radius:10px;padd
 <div class="grid">
 <div class="card"><h3>1. The developer running many agents</h3><p>You have Claude Code, Cursor or Codex sessions each making worktrees. Yardkeeper answers "where did 40 GB go?" in one report and tells each session to merge and clean up.</p></div>
 <div class="card"><h3>2. The shared build or agent box</h3><p>A Mac mini or workstation runs agents for a small team. Yardkeeper keeps it from filling, and shows which session owns which folder.</p></div>
-<div class="card"><h3>3. The engineering lead</h3><p>You want proof that cleanup never touched live work. Every offer has evidence, every removal needs a typed account password, and there is an audit log.</p></div>
-<div class="card"><h3>4. The agent that asks first</h3><p>An agent calls the "busy" tool before starting a heavy build and is told what is running and whose it is. It cannot delete or approve anything.</p></div>
-<div class="card"><h3>5. The Windows or Cursor shop</h3><p>Same report and approval on Windows (tested on Windows Server 2022) and for Cursor through an MCP server, rule and hooks.</p></div>
+<div class="card"><h3>3. The engineering lead</h3><p>You want proof that cleanup never touched live work. Every offer has evidence, removal needs a typed account password (unless you switch on automatic cleanup of orphaned build folders), and there is an audit log.</p></div>
+<div class="card"><h3>4. The agent that asks first</h3><p>An agent calls the "busy" tool before starting a heavy build and is told to wait or go ahead, from the current load. It cannot delete or approve anything.</p></div>
+<div class="card"><h3>5. The Windows or Cursor shop</h3><p>Same report and approval on Windows (approval checked on Windows Server 2022), and one setup command for Claude Code, Cursor, Codex and others.</p></div>
 <div class="card"><h3>6. The cautious owner</h3><p>Observe-only for a week first: an hourly report that deletes nothing. Turn anything on only after you have seen it be right.</p></div>
 </div>
 </div></section>
@@ -198,7 +198,7 @@ pre.term{background:var(--term-bg);color:var(--term-ink);border-radius:10px;padd
 <h2>How it is used</h2>
 <p class="lede">Three steps, each optional. Rules decide, agents advise, you approve.</p>
 <div class="steps">
-<div class="card"><h3>See</h3><p><code>python3 -m yardkeeper start</code> finds your repositories and prints what it sees: how much you could reclaim, what is held back and why. It reads only. First run takes about 2 minutes on a very large machine; later runs reuse the measurements.</p></div>
+<div class="card"><h3>See</h3><p><code>python3 install.py</code> installs it and offers to connect your agents; <code>yardkeeper start</code> finds your repositories and prints what it sees: how much you could reclaim, what is held back and why. It reads only. First run takes about 2 minutes on a very large machine; later runs reuse the measurements.</p></div>
 <div class="card"><h3>Watch</h3><p><code>yardkeeper schedule --write</code> makes an hourly background report. It deletes nothing. Sessions get short notices about their own finished worktrees (opt-in hook).</p></div>
 <div class="card"><h3>Approve</h3><p><code>yardkeeper approve &lt;id&gt;</code> removes one reviewed item and asks for your account password. An agent running as you cannot type it. Unknown always means keep.</p></div>
 </div>
@@ -216,13 +216,32 @@ Kept, and why:
 <div class="note"><b>Business model: a proposal, not a decision.</b> The code is Apache-2.0 and free. If it becomes a product, the natural line is: free single-machine tool; a paid team layer for a shared fleet view, policy, audit export and support. No price or plan has been set.</div>
 </div></section>
 
+<section id="intelligence"><div class="wrap">
+<h2>Where the intelligence is</h2>
+<p class="lede">Yardkeeper decides from evidence and fixed rules, so the same facts always give the same answer. Judgement can be added two ways, your own coding agent or optional built-in AI advice, and neither can change what is deletable.</p>
+<div class="steps">
+<div class="card"><h3>Evidence and rules decide</h3><p>For each worktree or build folder: merged or not (including changes already in the main branch under different commits), uncommitted files, files that cannot be rebuilt, running processes, claims and age. Anything it cannot establish means keep.</p></div>
+<div class="card"><h3>Analysis explains</h3><p>It turns the hourly measurements into things you can act on. All of it is advice: nothing here stops a process.</p></div>
+<div class="card"><h3>Your agent judges the unclear cases</h3><p>An included skill has the agent read the report, ask the session that owns a folder, and bring you one list of decisions with a recommendation for each.</p></div>
+<div class="card"><h3>Or ask the built-in advisor (optional)</h3><p><code>yardkeeper advise</code> sends the facts from the last report to Claude with your own API key and prints recommendations. Off until you say yes; <code>--show</code> prints exactly what would be sent; never file contents; a kept item can never come back as removable.</p></div>
+</div>
+<table><tr><th>Question</th><th>What it computes</th></tr>
+<tr><td>When will the disk run low?</td><td>A trend line over free space; it says nothing until there are enough measurements.</td></tr>
+<tr><td>What grew?</td><td>Items at least 1 GB bigger than at their last measurement.</td></tr>
+<tr><td>Why is the machine busy?</td><td>CPU grouped by the agent session that started each process; memory holders when memory is short.</td></tr>
+<tr><td>Should an agent start a heavy job now?</td><td>"Wait" or "ok to start", from the current load. Load is not measured on Windows.</td></tr>
+<tr><td>Are two sessions doing the same heavy work?</td><td>Matching test or build jobs owned by different sessions.</td></tr>
+<tr><td>Which dev servers are forgotten?</td><td>Known server programs, hours old and using almost no CPU, with a stop command for a person to run.</td></tr></table>
+<div class="note"><b>Not built (ideas only):</b> learning from your past approvals to rank suggestions, and predicting which work is finished. If any is added, it should rank and explain, never decide what gets deleted.</div>
+</div></section>
+
 <section id="value"><div class="wrap">
 <h2>Value for the user</h2>
 <div class="grid">
 <div class="card"><h3>Space and speed</h3><p>Recovers build folders whose project is gone and shows where the rest went, so the disk and the machine stay responsive.</p></div>
 <div class="card"><h3>No lost work</h3><p>Worktrees with unmerged commits, uncommitted files, secrets or running processes are kept, with the reason printed.</p></div>
 <div class="card"><h3>Less coordination</h3><p>Instead of asking each session "is this yours?", the board shows owners and sends the reminder.</p></div>
-<div class="card"><h3>Trust</h3><p>Nothing is uploaded, no telemetry, key files are never opened, removal needs a person. Two independent safety reviews, every finding fixed.</p></div>
+<div class="card"><h3>Trust</h3><p>Nothing is uploaded unless you ask for AI advice, no telemetry, key files are never opened, removal needs a person by default. Two independent safety reviews, every finding fixed.</p></div>
 </div>
 <table><tr><th>Without it</th><th>With it</th></tr>
 <tr><td>"Disk full" freezes work; someone deletes by guess.</td><td>A report says what is safe, what needs you, and why.</td></tr>
@@ -232,19 +251,19 @@ Kept, and why:
 
 <section id="sales"><div class="wrap">
 <h2>Sales pitch</h2>
-<p class="quote">Your agents are fast at creating work and bad at cleaning up. Yardkeeper is the part that cleans up without ever deleting something you needed.</p>
+<p class="quote">Your agents are fast at creating work and bad at cleaning up. Yardkeeper helps clean up, and when it is not sure, it keeps.</p>
 <h3>Thirty seconds</h3>
-<p>If more than one coding agent works on your machine, your disk is filling with worktrees and builds that nobody owns. Yardkeeper reads your machine, shows what is safe to remove and why everything else is kept, and tells the right session when its work is finished. It deletes nothing without your account password. One command shows you in a minute, and it changes nothing.</p>
+<p>If more than one coding agent works on your machine, your disk is filling with worktrees and builds that nobody owns. Yardkeeper reads your machine, shows what is safe to remove and why everything else is kept, and tells the right session when its work is finished. By default it deletes nothing without your account password. One command shows you in a few minutes, and it deletes nothing.</p>
 <h3 style="margin-top:22px">Discovery questions</h3>
 <ul><li>How many agent sessions run on one machine at a time?</li><li>When did a full disk last stop your work?</li><li>Who decides a worktree is finished, and how do they know?</li><li>Has a cleanup ever removed something someone still needed?</li></ul>
 <h3 style="margin-top:22px">Objections</h3>
 <table><tr><th>They say</th><th>Answer</th></tr>
-<tr><td>"I'll just write a cleanup script."</td><td>It will delete a live worktree eventually. This one cannot: unknown means keep, and removal needs you.</td></tr>
+<tr><td>"I'll just write a cleanup script."</td><td>A pattern-based script can easily delete a live worktree. This is built not to: unknown means keep, the evidence is checked again just before deleting, and removal needs you.</td></tr>
 <tr><td>"Can an agent delete things through it?"</td><td>No. The agent interface has no delete or approve tool, and approval needs your account password.</td></tr>
 <tr><td>"Is it safe to try?"</td><td>The first command only reads. Nothing is installed or removed until you say so.</td></tr>
-<tr><td>"Does it send my code anywhere?"</td><td>No upload, no telemetry. Key files are never opened.</td></tr>
+<tr><td>"Does it send my code anywhere?"</td><td>No telemetry, and nothing is uploaded unless you run the optional AI advice. Key files are never opened.</td></tr>
 <tr><td>"A determined agent could bypass it."</td><td>True for code that edits the tool or runs rm itself. We say so plainly; it stops agents that follow instructions, which is the common case.</td></tr></table>
-<p style="margin-top:18px"><b>Close:</b> run the one-minute scan on your machine now. If the kept list does not surprise you, we stop there.</p>
+<p style="margin-top:18px"><b>Close:</b> run the scan on your machine now. If the kept list does not surprise you, we stop there.</p>
 </div></section>
 
 <section id="marketing"><div class="wrap">
@@ -255,14 +274,14 @@ Kept, and why:
 <tr><th>Audiences</th><td>Claude Code, Cursor and Codex users; engineering leads running agent fleets; solo founders on one Mac.</td></tr>
 <tr><th>Proof to publish</th><td>The week-long observe report (due 12-12): runs, time per run, wrong offers (target zero), space found. Real numbers only.</td></tr>
 <tr><th>Channels</th><td>A short demo of the kept list; a post on "why agent cleanup needs a human"; Claude Code plugin and Cursor MCP listings; Hacker News and developer communities once public.</td></tr>
-<tr><th>Launch order</th><td>Finish the week, rewrite history to remove the work email, trademark counsel, make the repo public, then PyPI. Each step needs the owner's yes.</td></tr></table>
+<tr><th>Launch order</th><td>Finish the week, decide what to do about the work email in the git history, get trademark advice, make the repo public, then PyPI. Each step needs the owner's yes.</td></tr></table>
 </div></section>
 
 <section id="status"><div class="wrap">
 <h2>What is proven, and what is not</h2>
 <div class="grid">
-<div class="card"><h3>Proven</h3><p>Tested on macOS, Linux and Windows in CI; real Windows approval check passed on Windows Server 2022; two independent safety reviews (every finding fixed); 94 automated tests; an hourly job has run safely on a busy 7-session Mac.</p></div>
-<div class="card"><h3>Not yet</h3><p>No external users. No published numbers: the observe week ends 12-12. Cursor not checked in the real app. First run is slow on very large machines. Repo is private; no PyPI package.</p></div>
-<div class="card"><h3>Name</h3><p>PyPI "yardkeeper" is free. USPTO shows only a cancelled 1991 shovel mark for the exact word; software classes show nothing live, but this is not legal clearance.</p></div>
+<div class="card"><h3>Proven</h3><p>Tested on macOS, Linux and Windows in CI; real Windows approval check passed on Windows Server 2022; two independent safety reviews (every finding fixed); over 100 automated tests; an hourly job has run safely on a busy 7-session Mac.</p></div>
+<div class="card"><h3>Not yet</h3><p>No external users. No published numbers: the observe week ends 12-12. Agent connections other than Claude Code not checked in the real programs. AI advice not yet run against the live API. First run is slow on very large machines. Repo is private; no PyPI package.</p></div>
+<div class="card"><h3>Name</h3><p>PyPI "yardkeeper" is free. The USPTO search found one record for the exact word, a cancelled mark for shovels. Live software marks containing "KEEPER" exist. This is not legal clearance.</p></div>
 </div></div></section>
 </body></html>

@@ -36,6 +36,8 @@ class Config:
     max_load_per_core: float = 3.0    # skip size measurements above this
     size_cache_hours: float = 6.0     # reuse measured sizes
     scratch_size_cache_hours: float = 3.0  # session scratch folders (display-only sizes, never acted on)
+    ai_enabled: bool = False          # a safety gate: sending anything to an API is opt-in
+    ai_model: str = "claude-opus-5-5"
     derived_data: str = "~/Library/Developer/Xcode/DerivedData"
     claude_dir: str = "~/.claude"
     min_output_mb: float = 100.0      # smaller build folders are not worth listing
@@ -112,6 +114,7 @@ floor_gb = 50
 auto_clean = false         # true lets the hourly run delete provably orphaned build folders
 fetch = false              # true runs `git fetch` so squash merges are seen sooner
 remind_every_hours = 4
+ai_enabled = false         # true lets `yardkeeper advise` send without asking (costs money on your API account)
 
 # Repositories with their own guarded removal command:
 # [remove_commands]
