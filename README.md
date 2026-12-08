@@ -5,49 +5,98 @@ worktrees, build output and processes, works out what is safe to remove, shows w
 everything else is kept, and leaves short notices for the agent sessions that own
 finished work.
 
-Status: v0.1, Apache-2.0. Tested on macOS, Linux and Windows in CI; Windows approval and
-Cursor integration are not yet checked on real machines.
+Status: v0.1, Apache-2.0. Tested on macOS, Linux and Windows in CI; Windows approval checked on
+Windows Server 2022. Of the agent
+connections, only Claude Code has been checked in the real program.
 
-## Try it in one minute
+## Install
 
-    git clone https://github.com/hrmverse/yardkeeper && cd yardkeeper
-    python3 -m yardkeeper start
+You need **git** and **Python 3.11 or newer**. Nothing else.
 
-That finds your repositories, saves a safe starting config, and prints what Yardkeeper sees:
-how much you could reclaim, what is held back and why. It deletes nothing and installs nothing.
-Or install it once with `pipx install git+https://github.com/hrmverse/yardkeeper` (needs access to the repository
-while it is private). `pipx install yardkeeper` and `uvx yardkeeper start` come when it is published.
+| System | Run this |
+|---|---|
+| macOS, Linux | `git clone https://github.com/hrmverse/yardkeeper && python3 yardkeeper/install.py` |
+| Windows | `git clone https://github.com/hrmverse/yardkeeper; py yardkeeper\\install.py` |
 
-Then, only if you want them:
+The installer makes its own Python environment, adds a `yardkeeper` command, then finds your coding
+agents, shows exactly what it would change, and asks before changing anything. (The repository is
+private for now, so cloning needs access.) Missing Python? `brew install python`,
+`winget install Python.Python.3.12`, or your Linux package manager. Debian and Ubuntu also need
+`python3-venv`.
 
-    yardkeeper show <id>               # one item in plain words
-    yardkeeper schedule --write        # hourly report in the background; prints the one command to start it
-    yardkeeper approve <id>            # remove one reviewed item; asks for your account password
+## Use
+
+    yardkeeper start                 # look around (reads only)
+    yardkeeper show <id>             # why one item is kept or offered
+    yardkeeper approve <id>          # remove one reviewed item; asks for your account password
+    yardkeeper schedule --write      # hourly report; prints the one command that starts it
     yardkeeper claim PATH --owner me --why "demo Friday"   # keep a folder out of every cleanup
-    yardkeeper setup cursor            # connect Cursor (Claude Code: see the plugin section)
+    yardkeeper doctor                # is everything set up and connected?
 
-Python 3.11 or newer and git are the only requirements (plus `psutil`, installed for you, on Windows).
+## Coding agents
+
+    yardkeeper setup                 # every agent found: shows the changes, asks, applies
+    yardkeeper setup cursor          # just one
+    yardkeeper setup --remove        # disconnect again
+
+| Agent | `setup` name | Tools and skill | Reminders |
+|---|---|---|---|
+| Claude Code | `claude` | yes | session start and each prompt |
+| Codex CLI | `codex` | yes | session start and each prompt, after you trust them with `/hooks` |
+| Cursor | `cursor` | yes | session start only |
+| Gemini CLI | `gemini` | yes | no |
+| VS Code / GitHub Copilot | `copilot` | yes | no |
+| Devin Desktop (Windsurf) | `devin` | yes | no |
+| opencode | `opencode` | yes | no |
+
+Then ask the agent to "run a Yardkeeper round". Reminders are off unless you say yes (or pass
+`--notices`). `setup` changes only its own entry, keeps a `.yardkeeper-backup` copy of each file it
+edits, and leaves alone any file it cannot parse, telling you what to add by hand.
+
+The config formats come from each product's documentation (December 2026). Tested with the real
+program: Claude Code. The others are tested against their documented file formats only.
+
+## AI advice (optional, off by default)
+
+Yardkeeper decides with fixed rules. If you want a second opinion built in, it can ask Claude:
+
+    python3 yardkeeper/install.py --ai      # adds the Anthropic SDK
+    export ANTHROPIC_API_KEY=...            # or: ant auth login
+    yardkeeper advise --show                # exactly what would be sent; sends nothing
+    yardkeeper advise                       # asks first, then prints recommendations
+
+- **Sent:** item kind, size, why it is kept, merge state, folder and session names (`--no-names`
+  leaves names out), free space. Never file contents.
+- **Advice only:** it cannot delete, and cannot make a kept item removable. The answer is checked
+  against the scan before you see it.
+- **Cost:** billed to your API account; the token count and an estimate are printed each time. It
+  never runs from the hourly job. Set `ai_enabled = true` to skip the question, `ai_model` to change
+  the model (default `claude-opus-5-5`).
+
+## Uninstall
+
+    python3 yardkeeper/install.py --uninstall
+
+This disconnects the agents and removes the program; your reports stay in `~/.yardkeeper`. To stop an
+hourly report: macOS `launchctl bootout gui/$(id -u)/dev.yardkeeper.tick`, Linux
+`systemctl --user disable --now yardkeeper.timer`, Windows `schtasks /Delete /TN Yardkeeper /F`.
 
 ## Safety promise
 
 - Unknown means keep. If usage, age, merge state or ownership cannot be established, nothing is removed.
 - Unattended deletion is off by default, and even when on covers only build folders whose project no longer exists.
-- Worktrees and build output need confirmation typed at a terminal. This is a speed bump, not a
-  security boundary: an agent that drives a terminal could type it. Evidence is gathered again,
-  and claims and processes are checked once more under a lock, just before deleting.
+- Worktrees and build output need a person: your account password, typed at a terminal (see
+  "Approving removals" for its limits). Evidence is gathered again, and claims and processes are
+  checked once more under a lock, just before deleting.
 - Never `git worktree remove --force`, never `git worktree prune`, never signals a process.
 - A worktree with ignored files that cannot be rebuilt (`.env`, keys, release builds) is kept.
 - Repositories whose own git config would run programs are skipped. Roots should still only
   contain repositories you trust.
 - The temp folders (`/tmp`, the system temp folder) are listed in the report so you can see where space went; nothing in them is ever offered for removal. Switch off with `temp_report = false`.
-- Nothing is uploaded and there is no telemetry. Key files are never opened.
+- Nothing is uploaded and there is no telemetry, unless you run `yardkeeper advise` (see below).
+  Key files are never opened.
 
-## Telling Claude Code sessions about finished work
-
-Add `yardkeeper hook` as a `UserPromptSubmit` hook in your Claude Code settings.
-Each session then receives only its own notices, marked as information rather than approval.
-
-## Supported systems and agents
+## Supported systems
 
 | | macOS | Linux | Windows |
 |---|---|---|---|
@@ -59,16 +108,8 @@ Each session then receives only its own notices, marked as information rather th
 Windows notes: `yardkeeper schedule --write` writes a Task Scheduler file, then run the `schtasks /Create ...`
 line it prints. Without `psutil` nothing can be said about open files, so everything is kept (report only).
 Machine load is not measured on Windows, so a busy machine is never detected. Test coverage on Windows is
-automated; the account-password check (`LogonUserW`) is covered by tests with the Windows call faked, so try
-`approve` once by hand on your machine.
-
-| Agent | Reports | Notices and ownership |
-|---|---|---|
-| Claude Code | yes | plugin: skill, MCP server, hook; sessions found from Claude's own session files |
-| Cursor | yes | `yardkeeper setup cursor --write` adds an MCP server entry, a rule and hooks under `~/.cursor`. Cursor's hook output does not always reach the model, so the rule also tells the agent to call the `notices` tool. |
-| Codex, aider, Gemini CLI, opencode, goose | yes | recognised as running processes only; they can use the MCP server |
-
-On Windows use `py -m yardkeeper mcp` as the MCP command in your agent's config.
+automated, with the account-password check (`LogonUserW`) faked in tests; it was also checked by hand on
+Windows Server 2022.
 
 ## Approving removals
 
@@ -80,18 +121,20 @@ the tool or runs `rm` itself (see `docs/REVIEW.md`).
 
 ## MCP server
 
-`yardkeeper mcp` speaks MCP over stdio. Tools: `status`, `items`, `show`, `notices`, `claims`,
-`claim`, `release`. It has no tool that deletes or approves; removal stays with a person
+`yardkeeper mcp` speaks MCP over stdio. Tools: `status`, `busy`, `items`, `show`, `notices`, `hello`,
+`claims`, `claim`, `release`. It has no tool that deletes or approves; removal stays with a person
 (`yardkeeper approve`, at a terminal). Everything it returns is framed as untrusted data.
 
 ## Claude Code plugin
 
-This folder is also a plugin: skill, MCP server and the notice hook (`SessionStart` and
-`UserPromptSubmit`). Installing it turns the hook on, so install it only when you want sessions
-to receive notices. Nothing in it deletes anything. Try it without installing:
-`claude --plugin-dir /path/to/yardkeeper`.
+`yardkeeper setup claude` is the recommended way to connect. This folder is also a Claude Code plugin
+(`claude --plugin-dir /path/to/yardkeeper` to try it in one session); it turns reminders on, and its
+skill expects the `yardkeeper` command on your PATH. Use one way or the other, not both.
+To install it as a plugin (Claude Code 2.1.275 or later, with git access to the repository):
 
-## Smart mode
+    /plugin install yardkeeper --marketplace hrmverse/yardkeeper
+
+## Agent judgement
 
 `skills/yardkeeper/SKILL.md` teaches an agent to run the hourly round: read the report, judge the
 unclear cases, ask the owning sessions, and bring decisions to you. The agent advises;

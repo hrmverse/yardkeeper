@@ -13,8 +13,14 @@ license = "Apache-2.0"
 license-files = ["LICENSE", "NOTICE"]
 authors = [{name = "HrmVerse LLC"}]
 
+[project.optional-dependencies]
+ai = ["anthropic>=1.0"]
+
 [project.scripts]
 yardkeeper = "yardkeeper.cli:main"
 
 [tool.setuptools]
 packages = ["yardkeeper"]
+
+[tool.setuptools.package-data]
+yardkeeper = ["skill.md"]

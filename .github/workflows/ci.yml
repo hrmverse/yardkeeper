@@ -48,5 +48,21 @@ jobs:
         if: runner.os == 'Windows'
         shell: pwsh
         run: python -m yardkeeper.winprobe | python -c "import json,sys; d=json.load(sys.stdin); print(d['unreadable'], d['unreadable_processes'])"
+      - name: install, connect, check and uninstall (real, in a temporary home)
+        timeout-minutes: 8
+        shell: bash
+        run: |
+          export HOME="$RUNNER_TEMP/h" USERPROFILE="$RUNNER_TEMP/h"
+          export YARDKEEPER_HOME="$HOME/.yardkeeper" YARDKEEPER_BIN="$HOME/bin"
+          mkdir -p "$HOME/.cursor" "$HOME/.codex"
+          python install.py --ai --yes
+          run="$YARDKEEPER_BIN/yardkeeper"; [ "$RUNNER_OS" = Windows ] && run="$run.cmd"
+          "$run" doctor | tee doctor.txt
+          grep -q "agent server starts: yes" doctor.txt
+          grep -q "Cursor: connected" doctor.txt
+          grep -q "Codex CLI: connected" doctor.txt
+          python install.py --uninstall
+          test ! -e "$run"
+          ! grep -q yardkeeper "$HOME/.cursor/mcp.json"
       - run: python -X faulthandler -m unittest discover -s tests -v
         timeout-minutes: 12
