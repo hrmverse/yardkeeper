@@ -253,7 +253,8 @@ class ParallelScan(Base):
             return real_inspect(*args, **kwargs)
 
         with mock.patch.object(gitinfo, "inspect", side_effect=inspect), \
-                mock.patch.object(scan, "load_per_core", return_value=0.1):
+                mock.patch.object(scan, "load_per_core", return_value=0.1), \
+                mock.patch.object(scan.os, "cpu_count", return_value=16):  # CI machines are small
             found = scan.scan(self.cfg, sizes=False, usage=IDLE)
         self.assertEqual([i["path"] for i in found["items"] if i["kind"] == "worktree"], [self.wt, self.other])
 
