@@ -238,6 +238,33 @@ class Worktrees(Base):
         self.assertFalse(os.path.exists(marker))
 
 
+class ParallelScan(Base):
+    def setUp(self):
+        super().setUp()
+        self.other = os.path.join(self.tmp, "code", "wt2")
+        sh(self.repo, "worktree", "add", "-q", "-b", "second", self.other)
+
+    def test_worktrees_are_inspected_together_and_reported_in_git_order(self):
+        import threading
+        met, real_inspect = threading.Barrier(2, timeout=20), gitinfo.inspect
+
+        def inspect(*args, **kwargs):
+            met.wait()  # breaks, and fails the scan, unless a second inspection is running
+            return real_inspect(*args, **kwargs)
+
+        with mock.patch.object(gitinfo, "inspect", side_effect=inspect), \
+                mock.patch.object(scan, "load_per_core", return_value=0.1):
+            found = scan.scan(self.cfg, sizes=False, usage=IDLE)
+        self.assertEqual([i["path"] for i in found["items"] if i["kind"] == "worktree"], [self.wt, self.other])
+
+    def test_a_loaded_machine_gets_fewer_workers(self):
+        with mock.patch.object(scan.os, "cpu_count", return_value=16):
+            self.assertEqual(scan.workers(self.cfg, load=0.2), 4)
+            self.assertEqual(scan.workers(self.cfg, load=self.cfg.max_load_per_core + 1), 1)
+        with mock.patch.object(scan.os, "cpu_count", return_value=2):
+            self.assertEqual(scan.workers(self.cfg, load=0.2), 1)
+
+
 class ReviewFindings(Base):
     """One regression test per data-loss path found in the 2026-12-05 hostile review."""
 
