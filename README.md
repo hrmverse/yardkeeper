@@ -54,10 +54,18 @@ Then ask the agent to "run a Yardkeeper round". Reminders are off unless you say
 edits, and leaves alone any file it cannot parse, telling you what to add by hand.
 
 Checked on Linux, macOS and Windows with the real programs, without logging in (`agents` workflow,
-December 2026): after `setup`, Claude Code, Gemini CLI and opencode start the server and report it
-connected; Codex CLI and Copilot CLI list it; after uninstall none of them does. Cursor and Devin
-are set up from their documented file formats and not yet checked in the program. Reminder hooks
-have not been seen firing inside any agent in these checks.
+December 2026):
+
+- Claude Code and Codex CLI, in real sessions against a stand-in model: a queued reminder reaches
+  the model. Claude Code also runs a Yardkeeper tool. For Codex the check skips the `/hooks` trust
+  step you would do yourself.
+- Cursor's command-line agent lists the 9 tools. The reminder command works in the shell Cursor
+  documents; it has not been seen arriving inside a signed-in Cursor session.
+- Gemini CLI and opencode report the server connected; Copilot CLI lists it.
+- Devin Desktop is set up from its documented file format and not checked in the program.
+
+On Windows, Cursor's command-line agent started from Git Bash runs hooks with the wrong shell (a
+Cursor bug reported on its forum), so reminders may not appear there.
 
 Gemini CLI starts MCP servers only in folders you have trusted; elsewhere it shows them as disabled.
 
