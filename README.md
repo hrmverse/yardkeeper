@@ -118,6 +118,9 @@ hourly report: macOS `launchctl bootout gui/$(id -u)/dev.yardkeeper.tick`, Linux
 | Approval of removals | `sudo` password | `sudo` password | Windows account password |
 | Tested in CI | yes | yes | yes |
 
+Linux notes: the hourly report is a systemd user timer. On a server, run `loginctl enable-linger`
+as well, or the timer stops when you log out.
+
 Windows notes: `yardkeeper schedule --write` writes a Task Scheduler file, then run the `schtasks /Create ...`
 line it prints. Without `psutil` nothing can be said about open files, so everything is kept (report only).
 Machine load is not measured on Windows, so a busy machine is never detected. Test coverage on Windows is

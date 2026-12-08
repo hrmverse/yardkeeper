@@ -311,6 +311,8 @@ def main(argv=None):
                 print(f"# {path}\n{body}")
         if args.write:
             print("\nThat only saves the schedule. To start it (runs this report every hour; it deletes nothing):\n  " + load_cmd)
+            if load_cmd.startswith("systemctl"):
+                print("On a server, also run  loginctl enable-linger  or it stops when you log out.")
         else:
             print("This sets up an hourly read-only report in the background; it deletes nothing.\n"
                   "  1. yardkeeper schedule --write      saves the schedule files\n"

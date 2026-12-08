@@ -7,6 +7,7 @@ import os
 import re
 import tempfile
 import time
+from concurrent.futures import ThreadPoolExecutor
 
 from . import board, busy as busy_mod, gitinfo, policy, sessions as agents
 from .config import real
@@ -97,6 +98,14 @@ def process_findings(procs, gone_roots):
     return out
 
 
+def workers(cfg, load):
+    """How many git and size commands may run at once: a few on a roomy machine, one on a loaded
+    or small one. The scan must never be what makes the machine slow."""
+    if load > cfg.max_load_per_core:
+        return 1
+    return max(1, min(4, (os.cpu_count() or 1) // 4))
+
+
 def scan(cfg, sizes=True, usage=None, progress=None, ignore_busy=False):
     say = progress or (lambda msg: None)
     say("Looking at running programs and open files...")
@@ -109,6 +118,7 @@ def scan(cfg, sizes=True, usage=None, progress=None, ignore_busy=False):
         notes.append("process usage unavailable (is lsof installed?): everything is kept")
     repos = list(gitinfo.discover_repos(cfg.roots))
     say(f"Checking {len(repos)} repositories and their worktrees...")
+    todo_trees = []
     for repo in repos:
         if gitinfo.runs_programs(repo) is not False:
             notes.append(f"skipped {repo}: its git config would run other programs")
@@ -121,17 +131,20 @@ def scan(cfg, sizes=True, usage=None, progress=None, ignore_busy=False):
             continue
         base = gitinfo.base_ref(repo)
         paths = [t["path"] for t in trees]
-        for t in trees[1:]:  # the first entry is the main checkout and is never an item
-            e = gitinfo.inspect(repo, t, base, paths, cfg.regenerable)
-            it = policy.worktree_item(cfg, e, usage, claims, live)
-            items.append(it)
-            if e["stale"]:
-                gone.append(t["path"])
-            elif e["ignored"]:
-                for rel in e["ignored"]["regenerable"]:
-                    if os.path.basename(rel) in gitinfo.BULKY and os.path.isdir(os.path.join(t["path"], rel)):
-                        items.append(policy.build_output_item(cfg, repo, t["path"], rel, usage, claims,
-                                                              t["locked"], live))
+        # the first entry is the main checkout and is never an item
+        todo_trees += [(repo, t, base, paths) for t in trees[1:]]
+    pool = workers(cfg, load_per_core())
+    with ThreadPoolExecutor(max_workers=pool) as together:  # map keeps the order given
+        inspected = list(together.map(lambda x: gitinfo.inspect(*x, cfg.regenerable), todo_trees))
+    for (repo, t, _, _), e in zip(todo_trees, inspected):
+        items.append(policy.worktree_item(cfg, e, usage, claims, live))
+        if e["stale"]:
+            gone.append(t["path"])
+        elif e["ignored"]:
+            for rel in e["ignored"]["regenerable"]:
+                if os.path.basename(rel) in gitinfo.BULKY and os.path.isdir(os.path.join(t["path"], rel)):
+                    items.append(policy.build_output_item(cfg, repo, t["path"], rel, usage, claims,
+                                                          t["locked"], live))
     items += derived_data_items(cfg, usage, claims)
     for p in scratch_folders():
         items.append(policy.item("agent-scratch", p, 0, ["scratch space: only its session knows what matters"]))
@@ -149,9 +162,8 @@ def scan(cfg, sizes=True, usage=None, progress=None, ignore_busy=False):
     todo = sum(1 for i in items if i["kind"] not in ("idle-process", "duplicate-jobs"))
     say(f"Measuring sizes of {todo} folders (the slow part; later runs reuse these)...")
     cache = board.read("sizes.json", {})
-    for n, it in enumerate(items, 1):
-        if sizes and not busy and n % 15 == 0:
-            say(f"  ...{n} of {len(items)} done")
+    unmeasured = []
+    for it in items:
         if it["kind"] in ("idle-process", "duplicate-jobs"):
             continue
         s, how = agents.owner_of(it["path"], live, it.get("lock_reason", ""))
@@ -163,9 +175,14 @@ def scan(cfg, sizes=True, usage=None, progress=None, ignore_busy=False):
         if old and time.time() - old[1] < ttl:
             it["bytes"] = old[0]
         elif not busy:
-            it["bytes"] = dir_size(it["path"])
-            if it["bytes"] is not None:
-                cache[it["path"]] = [it["bytes"], time.time()]
+            unmeasured.append(it)
+    with ThreadPoolExecutor(max_workers=pool) as together:
+        for n, (it, size) in enumerate(zip(unmeasured, together.map(lambda i: dir_size(i["path"]), unmeasured)), 1):
+            it["bytes"] = size
+            if size is not None:
+                cache[it["path"]] = [size, time.time()]
+            if n % 15 == 0:
+                say(f"  ...{n} of {len(unmeasured)} measured")
     temp = None
     if cfg.temp_report and sizes:
         temp = temp_report(cfg, cache, not busy, sum(i["bytes"] or 0 for i in items if i["kind"] == "agent-scratch"))
