@@ -180,9 +180,29 @@ class Connect(TempHome):
     def test_skill_matches_the_plugin_and_uses_full_commands(self):
         self.assertEqual(load(os.path.join(ROOT, "yardkeeper", "skill.md")),
                          load(os.path.join(ROOT, "skills", "yardkeeper", "SKILL.md")))
-        text = agents.Skill(self.home).text()
+        text = agents.Skill(self.home, "claude").text()
         self.assertNotIn("`yardkeeper ", text)
         self.assertIn("__main__.py", text)
+
+
+class WindowsShell(TempHome):
+    """Cursor and Codex hand the hook line to PowerShell, which cannot run a line that merely
+    starts with a quoted path: it needs the call operator."""
+
+    def test_hook_and_skill_commands_are_written_for_powershell(self):
+        from yardkeeper import agents
+        exe = r"C:\Users\Ann O'Hara\.yardkeeper\app\Scripts\python.exe"
+        with mock.patch.object(agents.sys, "platform", "win32"), mock.patch.object(agents.sys, "executable", exe):
+            quoted = "& 'C:\\Users\\Ann O''Hara\\".replace("\\\\", "\\")
+            for name in ("cursor", "codex"):
+                entry = [x for x in agents.steps(name, True) if isinstance(x, agents.Hooks)][0].entry
+                entry = entry["hooks"][0] if name == "codex" else entry
+                for key in ("command", "commandWindows") if name == "codex" else ("command",):
+                    self.assertTrue(entry[key].startswith(quoted), entry[key])
+                skill = [x for x in agents.steps(name, False) if isinstance(x, agents.Skill)][0]
+                self.assertIn("`" + quoted, skill.text())
+            claude = [x for x in agents.steps("claude", False) if isinstance(x, agents.Skill)][0]
+            self.assertNotIn("`& ", claude.text())  # Claude Code's shell there is usually bash
 
 
 class Installer(TempHome):
