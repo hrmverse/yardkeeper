@@ -53,8 +53,13 @@ Then ask the agent to "run a Yardkeeper round". Reminders are off unless you say
 `--notices`). `setup` changes only its own entry, keeps a `.yardkeeper-backup` copy of each file it
 edits, and leaves alone any file it cannot parse, telling you what to add by hand.
 
-The config formats come from each product's documentation (December 2026). Tested with the real
-program: Claude Code. The others are tested against their documented file formats only.
+Checked on Linux, macOS and Windows with the real programs, without logging in (`agents` workflow,
+December 2026): after `setup`, Claude Code, Gemini CLI and opencode start the server and report it
+connected; Codex CLI and Copilot CLI list it; after uninstall none of them does. Cursor and Devin
+are set up from their documented file formats and not yet checked in the program. Reminder hooks
+have not been seen firing inside any agent in these checks.
+
+Gemini CLI starts MCP servers only in folders you have trusted; elsewhere it shows them as disabled.
 
 ## AI advice (optional, off by default)
 
