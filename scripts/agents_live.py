@@ -14,6 +14,9 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import uuid
+
+import fake_model
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 AGENTS = ("claude", "cursor", "codex", "gemini", "copilot", "devin", "opencode")
@@ -40,6 +43,123 @@ def seen(output, must_connect):
         return bool(lines)
     text = " ".join(lines).lower()
     return "connected" in text and not re.search(r"fail|disconnected|not connected", text)
+
+
+NOTICE = "Yardkeeper (information from a disk monitor"
+POST = "import sys; from yardkeeper import board; board.post(sys.argv[1], sys.argv[2], 'removable', 4)"
+
+
+def post_notice(env, base, session, item):
+    """Queue a reminder for one session, using the installed copy."""
+    python = os.path.join(base, ".yardkeeper", "app", *(("Scripts", "python.exe") if sys.platform == "win32"
+                                                        else ("bin", "python")))
+    code, out = run([python, "-c", POST, session, item], env, base)
+    if code:
+        raise SystemExit("could not post a test notice: " + out)
+
+
+def claude_session(program, env, base, failures):
+    """A real Claude Code session against the stand-in model: does a queued reminder reach the model,
+    and does a Yardkeeper tool run? It uses the settings and server `setup` wrote."""
+    model, session = fake_model.Model(), str(uuid.uuid4())
+    post_notice(env, base, session, "deadbeef")
+    child = dict(env, ANTHROPIC_BASE_URL=model.url, ANTHROPIC_API_KEY="test-key-not-real",
+                 CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC="1",
+                 ENABLE_TOOL_SEARCH="false")  # otherwise MCP tools wait to be loaded on demand
+    child.pop("ANTHROPIC_AUTH_TOKEN", None)
+    code, out = run([program, "-p", "hello", "--session-id", session, "--allowedTools", "mcp__yardkeeper"],
+                    child, base)
+    model.close()
+    sent = model.sent()
+    checks = {"reminder reached the model": NOTICE in sent and "deadbeef" in sent,
+              "tool offered": "mcp__yardkeeper__claims" in sent,
+              "tool ran": '"tool_result"' in sent and "untrusted" in sent}
+    print("---- claude session (exit %s): %s\n%s" % (code, checks, out.strip()[:800]))
+    for request in model.requests:  # what the tool handed back, for the log
+        for message in request["body"].get("messages") or []:
+            for block in message.get("content") if isinstance(message.get("content"), list) else []:
+                if block.get("type") == "tool_result":
+                    print("tool_result: " + json.dumps(block.get("content"))[:300])
+    print("requests: %s" % [r["path"] for r in model.requests])
+    failures += ["claude session: " + name + " NO" for name, good in checks.items() if not good]
+    return checks
+
+
+def hook_command(env, base, agent, failures):
+    """Run the reminder command exactly as written in the agent's hooks file, through the shell that
+    agent uses: PowerShell on Windows (Cursor and Codex both), a POSIX shell elsewhere."""
+    path = os.path.join(base, "." + agent, "hooks.json")
+    with open(path, encoding="utf-8") as fh:
+        hooks = json.load(fh)["hooks"]
+    entry = next(iter(hooks.values()))[0]
+    if agent == "codex":
+        entry = entry["hooks"][0]
+    line = entry.get("commandWindows" if sys.platform == "win32" else "command") or entry["command"]
+    session = str(uuid.uuid4())
+    post_notice(env, base, session, "cafe0123")
+    key = "conversation_id" if agent == "cursor" else "session_id"
+    data = json.dumps({key: session, "hook_event_name": "sessionStart", "cwd": base})
+    shell = ["powershell", "-NoProfile", "-Command", line] if sys.platform == "win32" else ["/bin/sh", "-c", line]
+    done = subprocess.run(shell, input=data, env=env, cwd=base, capture_output=True, text=True, timeout=120)
+    good = done.returncode == 0 and "cafe0123" in done.stdout
+    print("---- %s hook command: %s (exit %s)\n%s\n%s" % (agent, "delivers" if good else "FAILS", done.returncode,
+                                                        line, (done.stdout + done.stderr).strip()[:600]))
+    if not good:
+        failures.append(agent + " hook command does not deliver the reminder")
+
+
+def codex_session(program, env, base, failures):
+    """A real Codex session against the stand-in model, then the same session resumed with a reminder
+    waiting. Hooks run unprompted only because this throwaway home holds nothing but ours."""
+    model = fake_model.Model()
+    home = os.path.join(base, ".codex")
+    config = os.path.join(home, "config.toml")
+    with open(config, encoding="utf-8") as fh:
+        ours = fh.read()
+    with open(config, "w", encoding="utf-8") as fh:
+        fh.write('model = "test-model"\nmodel_provider = "standin"\n' + ours +
+                 '\n[model_providers.standin]\nname = "standin"\nbase_url = "%s/v1"\n'
+                 'wire_api = "responses"\nrequires_openai_auth = false\n' % model.url)
+    child = dict(env, CODEX_HOME=home)
+    common = [program, "exec", "--skip-git-repo-check", "--dangerously-bypass-hook-trust"]
+    code, out = run([*common, "hello"], child, base)
+    print("---- codex session 1 (exit %s)\n%s" % (code, out.strip()[-900:]))
+    presence = os.path.join(base, ".yardkeeper", "presence.json")
+    seen_sessions = []
+    if os.path.exists(presence):
+        with open(presence, encoding="utf-8") as fh:
+            seen_sessions = [k for k, v in json.load(fh).items() if v.get("agent") == "codex"
+                             and v.get("cwd") and "hook" not in k]
+    mine = [m for m in seen_sessions if m in out] or seen_sessions[-1:]
+    checks = {"hook ran": bool(mine), "tool offered": "yardkeeper" in json.dumps(
+        [r["body"].get("tools") for r in model.requests])}
+    if mine:
+        post_notice(env, base, mine[0], "deadbeef")
+        code, out = run([*common, "resume", mine[0], "again"], child, base)
+        print("---- codex session 2 (exit %s)\n%s" % (code, out.strip()[-900:]))
+        checks["reminder reached the model"] = NOTICE in model.sent() and "deadbeef" in model.sent()
+    model.close()
+    with open(config, "w", encoding="utf-8") as fh:
+        fh.write(ours)
+    print("---- codex session: %s; requests %s" % (checks, [r["path"] for r in model.requests]))
+    for name in ("hook ran", "reminder reached the model"):
+        if not checks.get(name):
+            failures.append("codex session: " + name + " NO")
+    return checks
+
+
+def cursor_program(program, env, base, failures):
+    """Cursor's own command-line agent: approve our server, then ask it for the tools. No login."""
+    run([program, "mcp", "enable", "yardkeeper"], env, base)
+    listed = run([program, "mcp", "list"], env, base)
+    code, out = run([program, "mcp", "list-tools", "yardkeeper"], env, base)
+    good = "claims" in out
+    print("---- cursor %s\nlist (exit %s): %s\nlist-tools (exit %s): %s" % (
+        run([program, "--version"], env, base)[1].strip()[:80], listed[0], listed[1].strip()[:600], code,
+        out.strip()[:900]))
+    if not good:
+        failures.append("cursor does not list the tools")
+    return "sees it" if good else "DOES NOT see it"
 
 
 def main():
@@ -96,6 +216,20 @@ def main():
     with open(os.path.join(base, ".gemini", "trustedFolders.json"), "w", encoding="utf-8") as fh:
         json.dump({base: "TRUST_FOLDER", os.path.realpath(base): "TRUST_FOLDER"}, fh)
     ask_programs("connected")
+    sessions = {}
+    if shutil.which("claude"):
+        sessions["claude"] = claude_session(shutil.which("claude"), env, base, failures)
+    if shutil.which("codex"):
+        sessions["codex"] = codex_session(shutil.which("codex"), env, base, failures)
+    elif "codex" in required:
+        failures.append("codex not installed")
+    hook_command(env, base, "cursor", failures)
+    hook_command(env, base, "codex", failures)
+    cursor = shutil.which("cursor-agent")
+    if cursor:
+        results["cursor"] = cursor_program(cursor, env, base, failures)
+    elif "cursor" in required:
+        failures.append("cursor-agent not installed")
     code, out = run([sys.executable, os.path.join(ROOT, "install.py"), "--uninstall"], env, base, 600)
     print(out)
     if code or os.path.exists(exe):
@@ -103,7 +237,7 @@ def main():
     ask_programs("uninstalled")
 
     shutil.rmtree(base, ignore_errors=True)
-    print("\nRESULT " + json.dumps({"platform": sys.platform, "agents": results, "failures": failures}))
+    print("\nRESULT " + json.dumps({"platform": sys.platform, "agents": results, "sessions": sessions, "failures": failures}))
     return 1 if failures else 0
 
 

@@ -206,6 +206,16 @@ class Installer(TempHome):
             self.assertFalse(os.path.exists(p["app"]))
             self.assertTrue(os.path.isdir(install.data_dir()))
 
+    def test_path_advice_changes_only_the_users_own_path(self):
+        import install
+        windows = install.path_advice(r"C:\Users\a b\.local\bin", "win32", "")
+        # $env:Path is the machine and user PATH joined; writing it back duplicates the machine's
+        self.assertNotIn("$env:Path", windows)
+        self.assertIn('GetEnvironmentVariable("Path", "User")', windows)
+        self.assertIn("~/.zshrc", install.path_advice("/h/bin", "darwin", "/bin/zsh"))
+        self.assertIn("~/.bash_profile", install.path_advice("/h/bin", "darwin", "/bin/bash"))
+        self.assertIn("~/.bashrc", install.path_advice("/h/bin", "linux", "/bin/bash"))
+
     def test_never_replaces_someone_elses_command_or_folder(self):
         import install
         with mock.patch.dict(os.environ, {"YARDKEEPER_BIN": os.path.join(self.home, "bin")}):
