@@ -34,9 +34,9 @@ Stop it:
   Folder is now `~/projects/yardkeeper`, state `~/.yardkeeper`, job `dev.yardkeeper.tick`. The old job was
   removed and the new one loaded; the old plist is kept at `~/.yardkeeper/old-dev.groundskeeper.tick.plist`.
   History in `ticks.jsonl` carries over. Same settings: auto_clean off, fetch off, no hook.
-- 12-06 to 12-08 03:48 (catch-up): about 60 runs in all, 0 removed, auto_clean still off. Median run time
-  fell from about 220 s to 147 s after 12-08 02:30. Run times over 450 s occurred only under heavy
-  machine load. No wrong offers seen; the latest run offers 11 items, not re-checked this window.
+- 12-06 to 12-08 03:48 (catch-up): 57 runs in all, 0 removed, auto_clean still off. Median run time since 12-06 was
+  214 s (longest 644 s, under heavy machine load). The first run with the faster scan took 147 s;
+  one run is too few to call it an improvement. No wrong offers seen; the latest run offers 11 items, not re-checked this window.
 - 12-08 ~02:40: owner decided to connect Claude Code (tools and reminders) and Cursor on this Mac, so the
   line above that says "no hook" no longer holds. Auto-delete stays off. From now on, sessions may act on
   notices; measure 3 can start being observed.
