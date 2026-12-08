@@ -38,6 +38,19 @@ def shell_line(argv, windows=None):
     return subprocess.list2cmdline(argv) if windows else shlex.join(argv)
 
 
+def powershell_line(argv):
+    """PowerShell runs a quoted path only after its call operator; single quotes are taken literally."""
+    return "& " + " ".join("'" + a.replace("'", "''") + "'" for a in argv)
+
+
+def agent_line(argv, agent):
+    """A command an agent's own shell will run. On Windows that shell is PowerShell, except for
+    Claude Code, which usually uses bash there."""
+    if sys.platform == "win32" and agent != "claude":
+        return powershell_line(argv)
+    return shell_line(argv)
+
+
 def home(*parts):
     return os.path.join(os.path.expanduser("~"), *parts)
 
@@ -279,7 +292,8 @@ class ClaudeServer:
 class Skill:
     """The instructions that tell an agent how to run a coordination round."""
 
-    def __init__(self, base):
+    def __init__(self, base, agent):
+        self.agent = agent
         self.path = os.path.join(base, "skills", NAME, "SKILL.md")
         self.what = f"add the 'yardkeeper' skill at {self.path}"
         self.thing = f"skill at {self.path}"
@@ -287,7 +301,7 @@ class Skill:
     def text(self):
         with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "skill.md"), encoding="utf-8") as fh:
             body = fh.read()
-        run = shell_line(command())  # the agent may not have `yardkeeper` on its PATH
+        run = agent_line(command(), self.agent)  # the agent may not have `yardkeeper` on its PATH
         return body.replace("`yardkeeper ", f"`{run} ").rstrip("\n") + f"\n\n{SKILL_MARK}\n"
 
     def apply(self):
@@ -321,26 +335,26 @@ def steps(agent, notices):
     if agent == "claude":
         run = command()
         entry = {"hooks": [{"type": "command", "command": run[0], "args": [*run[1:], "hook"], "timeout": 5}]}
-        out = [ClaudeServer(argv), Skill(base)]
+        out = [ClaudeServer(argv), Skill(base, agent)]
         hooks = Hooks(join("settings.json"), ("SessionStart", "UserPromptSubmit"), entry)
     elif agent == "codex":
-        line = shell_line([*command(), "hook", "--agent", "codex"])
+        line = agent_line([*command(), "hook", "--agent", "codex"], agent)
         entry = {"hooks": [{"type": "command", "command": line, "commandWindows": line, "timeout": 5}]}
-        out = [TomlServer(join("config.toml"), argv), Skill(home(".agents"))]
+        out = [TomlServer(join("config.toml"), argv), Skill(home(".agents"), agent)]
         hooks = Hooks(join("hooks.json"), ("SessionStart", "UserPromptSubmit"), entry)
     elif agent == "cursor":
-        entry = {"command": shell_line([*command(), "hook", "--agent", "cursor"]), "timeout": 5}
-        out = [Server(join("mcp.json"), "mcpServers", typed), Skill(base)]
+        entry = {"command": agent_line([*command(), "hook", "--agent", "cursor"], agent), "timeout": 5}
+        out = [Server(join("mcp.json"), "mcpServers", typed), Skill(base, agent)]
         hooks = Hooks(join("hooks.json"), ("sessionStart",), entry, version=1)
     elif agent == "gemini":
-        out, hooks = [Server(join("settings.json"), "mcpServers", plain), Skill(base)], None
+        out, hooks = [Server(join("settings.json"), "mcpServers", plain), Skill(base, agent)], None
     elif agent == "copilot":
-        out, hooks = [Server(join("mcp-config.json"), "mcpServers", {**typed, "tools": ["*"]}), Skill(base)], None
+        out, hooks = [Server(join("mcp-config.json"), "mcpServers", {**typed, "tools": ["*"]}), Skill(base, agent)], None
     elif agent == "devin":
-        out, hooks = [Server(join("mcp_config.json"), "mcpServers", plain), Skill(base)], None
+        out, hooks = [Server(join("mcp_config.json"), "mcpServers", plain), Skill(base, agent)], None
     elif agent == "opencode":
         entry = {"type": "local", "command": argv, "enabled": True}
-        out, hooks = [Server(join("opencode.json"), "mcp", entry), Skill(base)], None
+        out, hooks = [Server(join("opencode.json"), "mcp", entry), Skill(base, agent)], None
         if os.path.exists(join("opencode.jsonc")):
             out[0] = Manual(f"add a 'yardkeeper' local MCP server to {join('opencode.jsonc')}: {json.dumps(argv)}")
     else:
