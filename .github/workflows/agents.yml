@@ -3,7 +3,7 @@ name: agents
 on:
   workflow_dispatch:
   push:
-    paths: ["install.py", "yardkeeper/agents.py", "scripts/agents_live.py", ".github/workflows/agents.yml"]
+    paths: ["install.py", "yardkeeper/agents.py", "scripts/**", ".github/workflows/agents.yml"]
 permissions:
   contents: read
 jobs:
@@ -31,5 +31,26 @@ jobs:
           for p in @anthropic-ai/claude-code @openai/codex @google/gemini-cli @github/copilot opencode-ai; do
             npm install -g "$p" || echo "::warning::could not install $p"
           done
-      - run: python scripts/agents_live.py --require claude,codex,gemini,copilot,opencode
-        timeout-minutes: 12
+      - name: install Cursor's command-line agent (vendor's own installer)
+        if: runner.os != 'Windows'
+        timeout-minutes: 5
+        shell: bash
+        run: |
+          curl https://cursor.com/install -fsS | bash
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+      - name: install Cursor's command-line agent (vendor's own installer, Windows)
+        if: runner.os == 'Windows'
+        timeout-minutes: 5
+        shell: pwsh
+        run: |
+          irm 'https://cursor.com/install?win32=true' | iex
+          "$env:LOCALAPPDATA\cursor-agent" | Out-File -Append $env:GITHUB_PATH
+      - run: python scripts/agents_live.py --require claude,codex,gemini,copilot,opencode,cursor
+        timeout-minutes: 14
+      - name: install by hand (typed answers, then the PATH command it prints)
+        if: always()
+        timeout-minutes: 10
+        shell: bash
+        run: |
+          [ "$RUNNER_OS" = Windows ] && pip install pywinpty
+          python scripts/install_by_hand.py --change-windows-path

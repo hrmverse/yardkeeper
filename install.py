@@ -86,6 +86,19 @@ def on_path(folder):
     return any(os.path.normcase(os.path.abspath(x)) == want for x in os.environ.get("PATH", "").split(os.pathsep) if x)
 
 
+def path_advice(folder, platform, shell):
+    """The one command that adds the folder to the person's own PATH."""
+    if platform == "win32":
+        # only the user's PATH is read and written; the running PATH also holds the machine's entries
+        return ('  PowerShell:  [Environment]::SetEnvironmentVariable("Path", '
+                '[Environment]::GetEnvironmentVariable("Path", "User") + ";%s", "User")' % folder)
+    if "zsh" in shell:
+        startup = ".zshrc"
+    else:  # macOS terminals start bash as a login shell, which skips .bashrc
+        startup = ".bash_profile" if platform == "darwin" else ".bashrc"
+    return "  echo 'export PATH=\"%s:$PATH\"' >> ~/%s" % (folder, startup)
+
+
 def uninstall():
     p = paths()
     if os.path.exists(p["exe"]):
@@ -125,9 +138,7 @@ def main(argv=None):
     if not on_path(p["bin"]):
         run = p["launcher"]
         say("\n%s is not on your PATH. Add it:" % p["bin"])
-        say('  PowerShell:  [Environment]::SetEnvironmentVariable("Path", $env:Path + ";%s", "User")' % p["bin"]
-            if WINDOWS else "  echo 'export PATH=\"%s:$PATH\"' >> ~/.%src" % (
-                p["bin"], "zsh" if "zsh" in os.environ.get("SHELL", "") else "bash"))
+        say(path_advice(p["bin"], sys.platform, os.environ.get("SHELL", "")))
         say("then open a new terminal.")
     say("\nDone. Next:  %s start      (reads only; shows what it sees)" % run)
     return 0
