@@ -84,7 +84,8 @@ Yardkeeper decides with fixed rules. If you want a second opinion built in, it c
   against the scan before you see it.
 - **Cost:** billed to your API account; the token count and an estimate are printed each time. It
   never runs from the hourly job. Set `ai_enabled = true` to skip the question, `ai_model` to change
-  the model (default `claude-opus-5-5`).
+  the model (default `claude-opus-5-5`). One real run on a 20-item scan (December 2026) cost about
+  6 cents and returned advice that sent every item back to its owning session.
 
 ## Uninstall
 
