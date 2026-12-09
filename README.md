@@ -1,4 +1,4 @@
-# Yardkeeper (working name)
+# Yardkeeper
 
 Keeps a developer machine healthy when many coding agents share it. It watches disk,
 worktrees, build output and processes, works out what is safe to remove, shows why
@@ -15,12 +15,12 @@ You need **git** and **Python 3.11 or newer**. Nothing else.
 
 | System | Run this |
 |---|---|
+| Any system, with pipx | `pipx install yardkeeper` (or `pip install yardkeeper`), then `yardkeeper setup` |
 | macOS, Linux | `git clone https://github.com/hrmverse/yardkeeper && python3 yardkeeper/install.py` |
 | Windows | `git clone https://github.com/hrmverse/yardkeeper; py yardkeeper\\install.py` |
 
 The installer makes its own Python environment, adds a `yardkeeper` command, then finds your coding
-agents, shows exactly what it would change, and asks before changing anything. (The repository is
-private for now, so cloning needs access.) Missing Python? `brew install python`,
+agents, shows exactly what it would change, and asks before changing anything. Missing Python? `brew install python`,
 `winget install Python.Python.3.12`, or your Linux package manager. Debian and Ubuntu also need
 `python3-venv`.
 
