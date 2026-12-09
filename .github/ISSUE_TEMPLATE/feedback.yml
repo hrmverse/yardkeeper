@@ -1,0 +1,16 @@
+name: Feedback or idea
+description: Tell us what worked, what did not, or what you would like Yardkeeper to do.
+labels: ["feedback"]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, or what would help?
+      description: Please do not paste private paths, keys or project names.
+    validations:
+      required: true
+  - type: input
+    id: system
+    attributes:
+      label: System and agents
+      placeholder: "macOS 15, Python 3.12, Claude Code"

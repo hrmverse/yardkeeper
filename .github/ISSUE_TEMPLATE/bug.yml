@@ -1,0 +1,16 @@
+name: Bug report
+description: Something did not work as the README says.
+labels: ["bug"]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What did you run, what did you expect, what happened?
+    validations:
+      required: true
+  - type: textarea
+    id: doctor
+    attributes:
+      label: Output of `yardkeeper doctor`
+      render: text
+      description: Please remove anything private first.
