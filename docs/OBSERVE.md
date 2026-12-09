@@ -18,8 +18,8 @@ Stop it:
   reported as 13448 hidden files (over-keeping; fixed), and non-session temp folders listed as
   scratch (noise; fixed).
 - 16:38 run 2: exit 0, 301 s at load 1.31, 4 offers, nothing removed. Checked the two build-output
-  offers (beagle worktree `agent-ac7609…`): ignored by git, nothing modified in 24 h, no database,
-  keystore, `.env` or nested repo found outside dependency folders. The `beagle-gate` `node_modules`
+  offers (a worktree named `agent-ac7609…`): ignored by git, nothing modified in 24 h, no database,
+  keystore, `.env` or nested repo found outside dependency folders. A gate folder's `node_modules`
   offer from run 1 was withdrawn because the recent-change check could not finish (kept, as designed).
   Run time cause: the same scan at normal priority with a copy of the size cache took 66 s
   (`du` 35 s, `git` 21 s). The job runs at background priority, where a sample `du` took 4.0 s
