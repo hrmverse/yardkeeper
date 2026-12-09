@@ -69,6 +69,19 @@ Cursor bug reported on its forum), so reminders may not appear there.
 
 Gemini CLI starts MCP servers only in folders you have trusted; elsewhere it shows them as disabled.
 
+## Coordinating sessions in practice
+
+Real excerpts (window background removed) from a Mac shared by six coding-agent sessions. One
+session runs the hourly round: it reads disk, load and each session's state, removes nothing of
+anyone else's, and reminds only sessions that have gone idle.
+
+![The round: free disk and load, which sessions are busy, idle or waiting, no reminders repeated](docs/img/coordination-1-check.png)
+
+A session that got the reminder cleaned up its own finished worktrees (about 4 GB), checked their
+commits were safe, and kept the ones still needed:
+
+![The reply: three finished worktrees removed by their owner, four kept until a merge lands](docs/img/coordination-2-reply.png)
+
 ## AI advice (optional, off by default)
 
 Yardkeeper decides with fixed rules. If you want a second opinion built in, it can ask Claude:
