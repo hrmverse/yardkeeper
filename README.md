@@ -82,6 +82,11 @@ commits were safe, and kept the ones still needed:
 
 ![The reply: three finished worktrees removed by their owner, four kept until a merge lands](docs/img/coordination-2-reply.png)
 
+When the disk ran low, the owner asked one session to get everyone tidying. Each session removed only
+its own finished worktrees and said why it kept the rest; two replies took free space from 66 GB to 87 GB:
+
+![One session asks six others to clean up; two report what they removed and what they kept](docs/img/coordination-3-ask.png)
+
 ## AI advice (optional, off by default)
 
 Yardkeeper decides with fixed rules. If you want a second opinion built in, it can ask Claude:
