@@ -12,7 +12,7 @@ from . import board
 from .config import real
 from .system import norm, pid_alive
 
-OTHER_AGENTS = ("codex", "aider", "gemini", "opencode", "cursor-agent", "goose")
+OTHER_AGENTS = ("codex", "aider", "gemini", "opencode", "cursor-agent", "goose", "agy")
 
 
 def claude_sessions(claude_dir):
@@ -48,7 +48,7 @@ def presence_sessions(max_age_hours=12.0):
         if now - r["seen"] > max_age_hours * 3600:
             continue
         out.append({"agent": str(r.get("agent", "agent"))[:30], "pid": 0, "id": str(sid), "name": f"{r.get('agent', 'agent')}-{str(sid)[:6]}",
-                    "status": "seen", "cwd": real(r["cwd"])})
+                    "status": "idle" if r.get("status") == "idle" else "seen", "cwd": real(r["cwd"])})
     return out
 
 

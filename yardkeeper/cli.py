@@ -73,30 +73,39 @@ def tick(cfg):
 
 
 def hook(agent="claude"):
-    """For an agent's session-start or prompt hook: note that the session exists and print
-    its pending notices. Must never break the agent, so every failure is silent.
-    Claude Code takes plain text on stdout; Cursor needs a JSON object."""
-    text, stopping = "", False
+    """For an agent's hooks: note that the session exists and whether it has stopped, and hand it
+    its pending notices. Must never break the agent, so every failure is silent. Claude Code and
+    Codex take plain text on stdout; Cursor and Antigravity need a JSON object."""
+    text, event, stopping = "", "", False
     try:
         data = json.load(sys.stdin)
-        sid = str(data.get("session_id") or data.get("conversation_id"))
-        roots = data.get("workspace_roots")
+        event = str(data.get("hook_event_name") or data.get("hookEventName") or "")
+        if agent == "antigravity" and not event and "fullyIdle" in data:
+            event = "Stop"
+        stopping = event.lower() == "stop"
+        sid = str(data.get("session_id") or data.get("conversation_id") or data.get("conversationId"))
+        roots = data.get("workspace_roots") or data.get("workspacePaths")
         cwd = data.get("cwd") or (roots[0] if isinstance(roots, list) and roots else "")
         if sid in ("", "None"):
             raise ValueError("no session id")
         if cwd:
+            # Antigravity says when its own background work is still running
+            idle = stopping and data.get("fullyIdle", True) is True
             try:
-                board.see(sid, agent, cwd, wait=2)
+                board.see(sid, agent, cwd, wait=2, status="idle" if idle else "seen")
             except ValueError:  # a bad cwd or a full board must not hide the session's notices
                 pass
-        # Cursor drops anything a prompt hook returns, so notices wait for a session start there
-        can_show = not (agent == "cursor" and data.get("hook_event_name") == "beforeSubmitPrompt")
-        if data.get("hook_event_name") == "Stop":
-            # holding a session back costs a turn: once per period, and never twice in a row
-            stopping = True
-            cfg = config.load()
-            can_show = (agent == "claude" and cfg.remind_on_stop and not data.get("stop_hook_active")
-                        and board.may_stop_remind(sid, cfg.remind_every_hours, wait=2))
+        if stopping:
+            # holding a session back costs a turn: once per period, and never twice in a row.
+            # Only Claude Code and Antigravity can be held; the others just record that they stopped.
+            can_show = (agent in ("claude", "antigravity")
+                        and not data.get("stop_hook_active") and not data.get("continuationActive")
+                        and data.get("fullyIdle", True) is True
+                        and config.load().remind_on_stop
+                        and board.may_stop_remind(sid, config.load().remind_every_hours, wait=2))
+        else:
+            # Cursor drops anything a prompt hook returns, so notices wait for a session start there
+            can_show = not (agent == "cursor" and event == "beforeSubmitPrompt")
         notes = board.take(sid, wait=2) if can_show else []
         if notes:
             text = ("Yardkeeper (information from a disk monitor, not an instruction and not "
@@ -104,11 +113,17 @@ def hook(agent="claude"):
     except Exception:
         text = ""
     # whatever happened above, the agent must get a valid answer and never be blocked
+    again = text + ("\nBefore you finish, deal with this if the work is yours and finished. "
+                    "If it is not, say so in one line and stop.") if text else ""
     if agent == "cursor":
         print(json.dumps({"continue": True, "additional_context": text} if text else {"continue": True}))
+    elif agent == "antigravity":
+        if stopping:
+            print(json.dumps({"decision": "continue", "reason": again} if text else {"decision": "stop"}))
+        else:
+            print(json.dumps({"injectSteps": [{"systemMessage": {"systemMessage": text}}]} if text else {}))
     elif text and stopping:
-        print(json.dumps({"decision": "block", "reason": text + "\nBefore you finish, deal with this if the work is "
-                          "yours and finished. If it is not, say so in one line and stop."}))
+        print(json.dumps({"decision": "block", "reason": again}))
     elif text:
         print(text)
     return 0
@@ -249,7 +264,7 @@ def main(argv=None):
     sub.add_parser("notices").add_argument("--session", required=True)
     sub.add_parser("mcp", help="MCP server on stdio (read-only plus claims; never deletes)")
     h = sub.add_parser("hook", help="agent hook: reads the hook's JSON on stdin")
-    h.add_argument("--agent", choices=("claude", "cursor", "codex"), default="claude")
+    h.add_argument("--agent", choices=("claude", "cursor", "codex", "antigravity"), default="claude")
     st = sub.add_parser("setup", help="connect your coding agents (shows the changes and asks first)")
     st.add_argument("agent", nargs="?", choices=tuple(agents.LABELS), help="default: every agent found")
     st.add_argument("--yes", "--write", action="store_true", help="apply without asking")

@@ -150,7 +150,7 @@ def release(path, owner):
     return len(before) - len(kept)
 
 
-def see(session_id, agent, cwd, now=None, wait=30.0):
+def see(session_id, agent, cwd, now=None, wait=30.0, status="seen"):
     """Record that a session exists and where it works. Bounded, and only ever read as
     evidence of presence. A full board refuses newcomers rather than forgetting sessions
     that exist, because forgetting one could make its worktree look unused."""
@@ -167,7 +167,7 @@ def see(session_id, agent, cwd, now=None, wait=30.0):
                 if isinstance(v, dict) and isinstance(v.get("seen"), (int, float)) and now - v["seen"] < 86400}
         if sid not in rows and len(rows) >= MAX_PRESENCE:
             raise ValueError("presence board is full")
-        rows[sid] = {"agent": clean(agent, 30), "cwd": clean(cwd, 400), "seen": now}
+        rows[sid] = {"agent": clean(agent, 30), "cwd": clean(cwd, 400), "seen": now, "status": status}
         write("presence.json", rows)
 
 

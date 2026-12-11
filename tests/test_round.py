@@ -12,7 +12,7 @@ import unittest
 from contextlib import redirect_stdout
 from unittest import mock
 
-from yardkeeper import analyze, board, cli, config, notify, report, system
+from yardkeeper import agents, board, cli, config, notify, sessions, system
 
 SID = "a" * 20
 
@@ -117,6 +117,67 @@ class Tick(Case):
         text, sent = self.tick(snapshot(status="busy"))
         self.assertNotIn("Needs you", text)
         sent.assert_not_called()
+
+
+class OtherAgents(Case):
+    def call(self, agent, payload):
+        out = io.StringIO()
+        with mock.patch("sys.stdin", io.StringIO(json.dumps(payload))), redirect_stdout(out):
+            self.assertEqual(cli.hook(agent), 0)
+        return json.loads(out.getvalue() or "null")
+
+    def ag(self, **extra):
+        return self.call("antigravity", dict({"conversationId": SID, "workspacePaths": [self.tmp]}, **extra))
+
+    def status(self):
+        return [s["status"] for s in sessions.presence_sessions() if s["id"] == SID]
+
+    def test_antigravity_gets_a_notice_on_a_model_call(self):
+        self.assertEqual(self.ag(hookEventName="PreInvocation"), {})
+        board.post(SID, "0123abcd", "unmerged", 4)
+        got = self.ag(hookEventName="PreInvocation")
+        self.assertIn("not merged", got["injectSteps"][0]["systemMessage"]["systemMessage"])
+
+    def test_antigravity_is_held_only_when_fully_idle_and_only_once(self):
+        board.post(SID, "0123abcd", "unmerged", 4)
+        stop = dict(hookEventName="Stop", fullyIdle=True)
+        self.assertEqual(self.ag(hookEventName="Stop", fullyIdle=False), {"decision": "stop"})
+        self.assertEqual(self.status(), ["seen"])
+        self.assertEqual(self.ag(continuationActive=True, **stop), {"decision": "stop"})
+        self.assertEqual(self.ag(**stop)["decision"], "continue")
+        self.assertEqual(self.status(), ["idle"])
+        board.post(SID, "89abcdef", "unmerged", 4)
+        self.assertEqual(self.ag(**stop), {"decision": "stop"})
+
+    def test_antigravity_answers_validly_when_its_settings_are_broken(self):
+        with open(os.path.join(self.tmp, "config.toml"), "w") as fh:
+            fh.write("not toml [")
+        self.assertEqual(self.ag(hookEventName="Stop", fullyIdle=True), {"decision": "stop"})
+
+    def test_cursor_and_codex_stops_mark_them_idle_without_holding_them(self):
+        for agent, event in (("cursor", "stop"), ("codex", "Stop")):
+            board.post(SID, "0123abcd", "unmerged", 4)
+            got = self.call(agent, {"conversation_id": SID, "cwd": self.tmp, "hook_event_name": event})
+            self.assertIn(got, (None, {"continue": True}))
+            self.assertEqual(self.status(), ["idle"])
+        self.assertEqual(len(board.take(SID)), 1)
+
+    def test_antigravity_setup_keeps_other_hooks_and_removes_only_ours(self):
+        with mock.patch.dict(os.environ, {"HOME": self.tmp}):
+            path = os.path.join(self.tmp, ".gemini", "config", "hooks.json")
+            os.makedirs(os.path.dirname(path))
+            mine = {"my-hook": {"Stop": [{"command": "echo mine"}]}}
+            with open(path, "w") as fh:
+                json.dump(mine, fh)
+            self.assertEqual(agents.connect("antigravity", True, lambda *_: None), 0)
+            with open(path) as fh:
+                got = json.load(fh)
+            self.assertEqual(sorted(got), ["my-hook", "yardkeeper"])
+            self.assertEqual(sorted(got["yardkeeper"]), ["PreInvocation", "Stop"])
+            self.assertTrue(agents.connected("antigravity"))
+            self.assertEqual(agents.disconnect("antigravity", lambda *_: None), 0)
+            with open(path) as fh:
+                self.assertEqual(json.load(fh), mine)
 
 
 class Notice(Case):
