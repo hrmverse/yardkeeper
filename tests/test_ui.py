@@ -24,7 +24,9 @@ class Server(unittest.TestCase):
     def setUp(self):
         self.tmp = os.path.realpath(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, self.tmp, True)
-        env = mock.patch.dict(os.environ, {"YARDKEEPER_HOME": os.path.join(self.tmp, "yk"), "HOME": self.tmp})
+        # Windows finds the home folder through USERPROFILE, not HOME
+        env = mock.patch.dict(os.environ, {"YARDKEEPER_HOME": os.path.join(self.tmp, "yk"), "HOME": self.tmp,
+                                           "USERPROFILE": self.tmp})
         env.start()
         self.addCleanup(env.stop)
         os.makedirs(os.path.join(self.tmp, ".claude", "sessions"))

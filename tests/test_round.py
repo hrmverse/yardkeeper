@@ -81,7 +81,9 @@ def snapshot(status="idle", merged="no", owner=SID, **extra):
 
 class Tick(Case):
     def tick(self, snap, **cfg):
+        # every platform gets a notification command here: CI machines have none installed
         with mock.patch.object(cli, "scan", return_value=snap), \
+                mock.patch.object(notify, "command", return_value=["notify"]), \
                 mock.patch.object(notify, "run", return_value=system.Result(0, "", "")) as sent:
             return cli.tick(config.Config(**cfg)), sent
 
@@ -163,7 +165,7 @@ class OtherAgents(Case):
         self.assertEqual(len(board.take(SID)), 1)
 
     def test_antigravity_setup_keeps_other_hooks_and_removes_only_ours(self):
-        with mock.patch.dict(os.environ, {"HOME": self.tmp}):
+        with mock.patch.dict(os.environ, {"HOME": self.tmp, "USERPROFILE": self.tmp}):  # Windows reads USERPROFILE
             path = os.path.join(self.tmp, ".gemini", "config", "hooks.json")
             os.makedirs(os.path.dirname(path))
             mine = {"my-hook": {"Stop": [{"command": "echo mine"}]}}
