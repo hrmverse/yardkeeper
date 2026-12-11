@@ -21,3 +21,6 @@ description: Hourly coordination round for a machine shared by coding agents - d
 7. Batch everything that needs the owner into one numbered list with a recommendation
    for each. Removal that needs approval is `yardkeeper approve <id>`, run by the owner (it asks for their password).
 8. Report only what changed. If nothing did, say so in one line.
+9. When you get a Yardkeeper notice, act on it if it is yours, then answer it once with
+   `yardkeeper reply <item> <done|mine|not-mine|still-needed|nothing-running> --session <your id>`
+   (or the `reply` tool). The answer is a fixed word; the owner sees it in the report.

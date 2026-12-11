@@ -258,6 +258,24 @@ def memory_free_percent():
     return None
 
 
+def swap_used_percent():
+    """Percent of swap in use, or None when it cannot be told or there is none."""
+    try:
+        if sys.platform == "darwin":
+            m = re.search(r"total = ([\d.]+)M\s+used = ([\d.]+)M", run(["sysctl", "vm.swapusage"], timeout=10).out)
+            total, used = (float(m.group(1)), float(m.group(2))) if m else (0, 0)
+        elif sys.platform.startswith("linux"):
+            with open("/proc/meminfo") as fh:
+                info = dict(line.split(":", 1) for line in fh if ":" in line)
+            total = int(info["SwapTotal"].split()[0])
+            used = total - int(info["SwapFree"].split()[0])
+        else:
+            return None
+        return round(used * 100 / total) if total else None
+    except (OSError, KeyError, ValueError):
+        return None
+
+
 class Usage:
     """Which paths running processes are using: open files, working directories
     and command lines."""

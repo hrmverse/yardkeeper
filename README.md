@@ -62,6 +62,20 @@ holds Claude Code for one extra turn before it stops, at most once per `remind_e
 report starts with **Needs you**, and a desktop notification says the same on macOS and Linux
 (`notify_owner = false` turns it off). Run `yardkeeper setup` again to add the new hook.
 
+Sessions can answer a reminder with one fixed word (`yardkeeper reply <item> <word> --session <id>`,
+or the `reply` tool): `done`, `mine`, `not-mine`, `still-needed` or `nothing-running`. Answers show in
+the report, and `mine`, `not-mine` and `still-needed` stop that reminder for a while. Two more
+reminders use them:
+
+- When memory or load is short (swap 80% or more, little free memory, or load above
+  `max_load_per_core`), the three sessions using the most memory are asked to run fewer workers and
+  stop simulators, servers and browsers they are not using. Nothing is stopped for them.
+- A finished worktree with no known owner is asked about in every session working in that
+  repository (or every known session, when none is). If a session says `not-mine` and nobody says
+  `mine` or `still-needed`, **Needs you** gives you the `yardkeeper approve` command for it.
+
+Answers are fixed words so that no session's free text ever reaches another session or the report.
+
 Checked on Linux, macOS and Windows with the real programs, without logging in (`agents` workflow,
 December 2026):
 

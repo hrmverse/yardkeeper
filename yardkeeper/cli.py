@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 
 import argparse
+import hashlib
 import importlib.util
 import json
 import os
@@ -12,7 +13,7 @@ import time
 
 from . import __version__, actions, advise, agents, analyze, approval, board, config, notify, report, schedule
 from .scan import derived_data_items, scan
-from .system import Usage
+from .system import Usage, inside
 
 LAST = "last_scan.json"
 
@@ -56,7 +57,14 @@ def tick(cfg):
                 for o in it["owners"]:
                     keys.add(f"{o['id']}:{it['id']}")
                     board.post(o["id"], it["id"], "dupe", cfg.remind_every_hours)
+        for sid, item in memory_targets(snap, cfg):
+            keys.add(f"{sid}:{item}")
+            board.post(sid, item, "memory", cfg.remind_every_hours)
+        for sid, item in whose_targets(snap):
+            keys.add(f"{sid}:{item}")
+            board.post(sid, item, "whose", cfg.remind_every_hours * 6)
         board.drop_resolved(keys)
+        snap["answers"] = board.answers()
         needs = report.needs_you(snap, trend, cfg)
         text = report.render(snap, trend, grown)
         if needs:
@@ -70,6 +78,37 @@ def tick(cfg):
         with open(os.path.join(config.home_dir(), "report.txt"), "w") as fh:
             fh.write(text)
     return text
+
+
+def pressure(snap, cfg):
+    """Memory or load is short enough to ask sessions for help."""
+    swap = snap.get("swap_percent")
+    return bool(snap.get("memory_note")) or (swap is not None and swap >= 80) or snap["load_per_core"] > cfg.max_load_per_core
+
+
+def memory_targets(snap, cfg, limit=3, min_gb=1.0):
+    """The sessions using the most memory, when memory or load is short. Each gets its own item id,
+    so answers and the rate limit are per session."""
+    if not pressure(snap, cfg):
+        return []
+    rows = sorted((r for r in snap.get("by_session") or [] if r["rss_kb"] >= min_gb * 2**20 or r["cpu"] >= 100),
+                  key=lambda r: -r["rss_kb"])[:limit]
+    return [(r["id"], hashlib.sha256(f"memory:{r['id']}".encode()).hexdigest()[:8]) for r in rows]
+
+
+def whose_targets(snap, limit=8):
+    """A finished worktree nobody is known to own: ask the sessions working in that repository,
+    or, when none is, every known session (at most `limit`)."""
+    trees = [i for i in snap["items"] if i["kind"] == "worktree"]
+    out = []
+    for it in trees:
+        if it["tier"] != 2 or it.get("owner_id") or not it.get("repo"):
+            continue
+        places = [it["repo"]] + [t["path"] for t in trees if t.get("repo") == it["repo"]]
+        known = [s for s in snap["sessions"] if s.get("id") and s.get("cwd")]
+        here = [s for s in known if any(inside(s["cwd"], p) for p in places)]
+        out += [(s["id"], it["id"]) for s in (here or known)[:limit]]
+    return out
 
 
 def hook(agent="claude"):
@@ -262,6 +301,10 @@ def main(argv=None):
     sub.add_parser("claims")
     sub.add_parser("show", help="details of one item from the last run").add_argument("id")
     sub.add_parser("notices").add_argument("--session", required=True)
+    rp = sub.add_parser("reply", help="answer a notice with one fixed word")
+    rp.add_argument("item")
+    rp.add_argument("answer", choices=board.ANSWERS)
+    rp.add_argument("--session", required=True)
     sub.add_parser("mcp", help="MCP server on stdio (read-only plus claims; never deletes)")
     h = sub.add_parser("hook", help="agent hook: reads the hook's JSON on stdin")
     h.add_argument("--agent", choices=("claude", "cursor", "codex", "antigravity"), default="claude")
@@ -317,6 +360,10 @@ def main(argv=None):
         return 0 if board.release(args.path, args.owner) else 1
     if args.cmd == "claims":
         print(json.dumps(board.claims(), indent=1))
+        return 0
+    if args.cmd == "reply":
+        board.answer(args.session, args.item, args.answer)
+        print("noted")
         return 0
     if args.cmd == "notices":
         print("\n".join(board.take(args.session)))

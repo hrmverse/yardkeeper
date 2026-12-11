@@ -32,6 +32,11 @@ TOOLS = [
      "inputSchema": {"type": "object", "properties": {"session_id": {"type": "string"}, "agent": {"type": "string"},
                                                        "cwd": {"type": "string"}},
                      "required": ["session_id", "cwd"]}},
+    {"name": "reply", "description": "Answer one of your notices with a fixed word: done, mine, not-mine, "
+     "still-needed or nothing-running. The person sees it in the report.",
+     "inputSchema": {"type": "object", "properties": {"session_id": {"type": "string"}, "item": {"type": "string"},
+                                                       "answer": {"type": "string", "enum": list(board.ANSWERS)}},
+                     "required": ["session_id", "item", "answer"]}},
     {"name": "claims", "description": "List active claims (paths a session says it is using). Read-only.",
      "inputSchema": {"type": "object", "properties": {}}},
     {"name": "claim", "description": "Say you are using a path so the monitor keeps it, for a limited time.",
@@ -101,6 +106,9 @@ def call(name, a):
         return "\n".join(board.take(str(a["session_id"]), wait=5)) or "none"
     if name == "hello":
         board.see(str(a["session_id"]), str(a.get("agent", "agent")), str(a["cwd"]), wait=5)
+        return "noted"
+    if name == "reply":
+        board.answer(str(a["session_id"]), str(a["item"]), str(a["answer"]))
         return "noted"
     if name == "claims":
         # no free-text "why": one agent's words must not become another agent's context

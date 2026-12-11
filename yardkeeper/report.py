@@ -68,17 +68,26 @@ def needs_you(snap, trend, cfg):
         finished, open_ = sum(map(done, mine)), sum(i.get("merged") == "no" for i in mine)
         if finished or open_:
             out.append(f"{clean(s['name'], 40)} is idle and holds {finished} removable and {open_} unmerged worktrees")
-    orphans = sum(1 for i in trees if done(i) and not i.get("owner_id"))
-    if orphans:
-        out.append(f"finished worktrees with no known session: {orphans}")
+    said = {}
+    for a in snap.get("answers") or []:
+        said.setdefault(a["item"], []).append(a["answer"])
+    unclaimed = [i for i in trees if done(i) and not i.get("owner_id")]
+    nobody = [i for i in unclaimed if "not-mine" in said.get(i["id"], [])
+              and not {"mine", "still-needed"} & set(said.get(i["id"], []))]
+    if nobody:
+        out.append(f"no session claims {len(nobody)} finished worktrees, {size(total(nobody))}: "
+                   f"yardkeeper approve {' '.join(i['id'] for i in nobody)}")
+    if len(unclaimed) > len(nobody):
+        out.append(f"finished worktrees with no known session: {len(unclaimed) - len(nobody)} (their sessions were asked)")
     if snap["free"] < cfg.floor_gb * GB:
         out.append(f"only {size(snap['free'])} of disk is free")
     elif trend and trend["hours_to_floor"] is not None and trend["hours_to_floor"] <= 24:
         out.append(f"disk reaches your floor in about {trend['hours_to_floor']:.0f} h")
     if snap["load_per_core"] > cfg.max_load_per_core:
         out.append("the machine is overloaded")
-    if snap.get("memory_note"):
-        out.append("memory is short")
+    swap = snap.get("swap_percent")
+    if snap.get("memory_note") or (swap is not None and swap >= 80):
+        out.append("memory is short" + (f" ({swap}% of swap in use)" if swap is not None else ""))
     return out
 
 
@@ -126,6 +135,15 @@ def render(snap, trend=None, grown=(), full=False):
         L += ["", f"Agent scratch space, always kept: {len(scratch)} folders, "
                   + (size(sum(i['bytes'] for i in measured)) if measured else "size not measured this time")
                   + " (scan --json lists them)"]
+    got = snap.get("answers") or []
+    if got:
+        names = {s["id"]: s["name"] for s in snap["sessions"]}
+        what = {i["id"]: i for i in snap["items"]}
+        L += ["", "Answers from sessions (last 7 days):"]
+        for a in sorted(got, key=lambda a: -a["at"])[:12]:
+            it = what.get(a["item"])
+            thing = f"{it['kind']} {clean(it['path'])}" if it else f"notice {a['item']}"
+            L.append(f"  {clean(names.get(a['session'], a['session'][:8]), 40)}: {a['answer']}  ({thing})")
     if snap.get("why_busy"):
         L += ["", f"Busy: {clean(snap['why_busy'], 300)}"]
     if snap.get("memory_note"):

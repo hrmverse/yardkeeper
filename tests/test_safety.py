@@ -663,7 +663,8 @@ class Board(Base):
         self.assertIn("never stops programs", text)
         self.assertNotIn("/x/node_modules", text)  # the command line is never shown
         board.post("a" * 20, mine["id"], "idle", 1)
-        self.assertEqual(board.take("a" * 20), [f"{board.PHRASES['idle']}. Details: yardkeeper show {mine['id']}"])
+        self.assertEqual(board.take("a" * 20), [f"{board.PHRASES['idle']}. Details: yardkeeper show {mine['id']}. "
+                                                f"Answer with: yardkeeper reply {mine['id']} <done|mine|not-mine|still-needed> --session {'a' * 20}"])
 
     def test_duplicate_heavy_jobs_need_two_known_owners_and_count_workers_once(self):
         from yardkeeper import busy, report
@@ -867,7 +868,7 @@ class McpServer(Base):
     def test_handshake_and_tool_list_have_no_destructive_tool(self):
         self.assertEqual(self.ask("initialize")["result"]["serverInfo"]["name"], "yardkeeper")
         names = {t["name"] for t in self.ask("tools/list")["result"]["tools"]}
-        self.assertEqual(names, {"status", "items", "show", "notices", "hello", "claims", "claim", "release", "busy"})
+        self.assertEqual(names, {"status", "items", "show", "notices", "hello", "claims", "claim", "release", "busy", "reply"})
         for bad in ("clean", "approve", "remove", "delete", "apply"):
             self.assertNotIn(bad, names)
 
