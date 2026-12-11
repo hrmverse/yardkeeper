@@ -19,8 +19,9 @@ NAME = "yardkeeper"
 BEGIN, END = "# >>> yardkeeper", "# <<< yardkeeper"
 SKILL_MARK = "<!-- written by yardkeeper setup -->"
 LABELS = {"claude": "Claude Code", "cursor": "Cursor", "codex": "Codex CLI", "gemini": "Gemini CLI",
-          "copilot": "VS Code / GitHub Copilot", "devin": "Devin Desktop (Windsurf)", "opencode": "opencode"}
-HOOKABLE = ("claude", "codex", "cursor")  # agents whose hooks can hand a notice to the model
+          "copilot": "VS Code / GitHub Copilot", "devin": "Devin Desktop (Windsurf)", "opencode": "opencode",
+          "antigravity": "Antigravity"}
+HOOKABLE = ("claude", "codex", "cursor", "antigravity")  # agents whose hooks can hand a notice to the model
 
 
 class Skip(Exception):
@@ -69,15 +70,20 @@ def folder(agent):
         return home(".config", "devin")
     if agent == "opencode":
         return home(".config", "opencode")
+    if agent == "antigravity":
+        return home(".gemini", "config")
     return home("." + agent)
 
 
 PROGRAMS = {"claude": "claude", "cursor": "cursor", "codex": "codex", "gemini": "gemini",
-            "copilot": "copilot", "devin": "devin", "opencode": "opencode"}
+            "copilot": "copilot", "devin": "devin", "opencode": "opencode",
+            "antigravity": "agy"}
 
 
 def detect():
-    return [a for a in LABELS if os.path.isdir(folder(a)) or shutil.which(PROGRAMS[a])]
+    # Antigravity makes its shared settings folder only once something is customised
+    there = lambda a: os.path.isdir(home(".gemini", "antigravity") if a == "antigravity" else folder(a))
+    return [a for a in LABELS if there(a) or shutil.which(PROGRAMS[a])]
 
 
 # ---- careful file changes
@@ -208,6 +214,31 @@ class Hooks:
         if changed:
             write_text(self.path, json.dumps(data, indent=2) + "\n")
         return changed
+
+
+class NamedHooks:
+    """Antigravity's hooks.json: {name: {event: [handler, ...]}}. Only our own name is touched."""
+
+    def __init__(self, path, events):
+        self.path, self.events = path, events
+        self.what = f"add reminder hooks ({', '.join(events)}) to {path}"
+        self.thing = f"reminder hooks in {path}"
+
+    def apply(self):
+        data = read_json(self.path)
+        if data.get(NAME) == self.events:
+            return False
+        data[NAME] = self.events
+        write_text(self.path, json.dumps(data, indent=2) + "\n")
+        return True
+
+    def remove(self):
+        data = read_json(self.path)
+        if NAME not in data:
+            return False
+        del data[NAME]
+        write_text(self.path, json.dumps(data, indent=2) + "\n")
+        return True
 
 
 class TomlServer:
@@ -341,11 +372,16 @@ def steps(agent, notices):
         line = agent_line([*command(), "hook", "--agent", "codex"], agent)
         entry = {"hooks": [{"type": "command", "command": line, "commandWindows": line, "timeout": 5}]}
         out = [TomlServer(join("config.toml"), argv), Skill(home(".agents"), agent)]
-        hooks = Hooks(join("hooks.json"), ("SessionStart", "UserPromptSubmit"), entry)
+        hooks = Hooks(join("hooks.json"), ("SessionStart", "UserPromptSubmit", "Stop"), entry)
     elif agent == "cursor":
         entry = {"command": agent_line([*command(), "hook", "--agent", "cursor"], agent), "timeout": 5}
         out = [Server(join("mcp.json"), "mcpServers", typed), Skill(base, agent)]
-        hooks = Hooks(join("hooks.json"), ("sessionStart",), entry, version=1)
+        hooks = Hooks(join("hooks.json"), ("sessionStart", "stop"), entry, version=1)
+    elif agent == "antigravity":
+        line = agent_line([*command(), "hook", "--agent", "antigravity"], agent)
+        handler = [{"type": "command", "command": line, "timeout": 5}]
+        out = [Server(join("mcp_config.json"), "mcpServers", plain), Skill(base, agent)]
+        hooks = NamedHooks(join("hooks.json"), {"PreInvocation": handler, "Stop": handler})
     elif agent == "gemini":
         out, hooks = [Server(join("settings.json"), "mcpServers", plain), Skill(base, agent)], None
     elif agent == "copilot":

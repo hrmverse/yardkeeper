@@ -48,13 +48,15 @@ agents, shows exactly what it would change, and asks before changing anything. M
 | VS Code / GitHub Copilot | `copilot` | yes | no |
 | Devin Desktop (Windsurf) | `devin` | yes | no |
 | opencode | `opencode` | yes | no |
+| Antigravity | `antigravity` | yes | each model call, and before it stops |
 
 Then ask the agent to "run a Yardkeeper round". Reminders are off unless you say yes (or pass
 `--notices`). `setup` changes only its own entry, keeps a `.yardkeeper-backup` copy of each file it
 edits, and leaves alone any file it cannot parse, telling you what to add by hand.
 
 With reminders on, the hourly run also follows up on work that is not merged yet, once the
-session that owns it is idle (Claude Code reports this; other agents do not). A pending reminder
+session that owns it is idle (Claude Code reports this; Codex, Cursor and Antigravity are recorded
+as idle by their stop hook). A pending reminder
 holds Claude Code for one extra turn before it stops, at most once per `remind_every_hours`
 (`remind_on_stop = false` turns that off). A session that is already idle cannot be woken, so the
 report starts with **Needs you**, and a desktop notification says the same on macOS and Linux
@@ -70,6 +72,7 @@ December 2026):
   documents; it has not been seen arriving inside a signed-in Cursor session.
 - Gemini CLI and opencode report the server connected; Copilot CLI lists it.
 - Devin Desktop is set up from its documented file format and not checked in the program.
+- Antigravity is set up from its documented hook and MCP formats and not checked in the program.
 
 On Windows, Cursor's command-line agent started from Git Bash runs hooks with the wrong shell (a
 Cursor bug reported on its forum), so reminders may not appear there.
