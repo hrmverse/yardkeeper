@@ -182,6 +182,8 @@ def clean(text, limit=300):
 PHRASES = {
     "removable": "finished work: a worktree you appear to own looks safe to remove",
     "held": "a worktree you appear to own is merged but still held",
+    "unmerged": "a worktree you appear to own holds work that is not merged: when it is finished, "
+                "merge or push it and then remove the worktree",
     "dupe": "another session is running the same kind of heavy job right now; consider waiting a few minutes",
     "idle": "a server your session appears to have started has been idle for hours",
 }
@@ -212,6 +214,22 @@ def take(session_id, wait=30.0):
             write("notices.json", notices)
     return [f"{PHRASES[n['code']]}. Details: yardkeeper show {n['item']}" for n in mine
             if n.get("code") in PHRASES and re.fullmatch(r"[0-9a-f]{8}", str(n.get("item")))]
+
+
+def may_stop_remind(session_id, every_hours, wait=30.0):
+    """True when this session has pending notices and was not stopped for one recently.
+    Records the time, so one session is held back at most once per period."""
+    session_id = clean(session_id, 80)
+    now = time.time()
+    with locked("stops", wait):
+        if not any(n["session"] == session_id and not n["delivered"] for n in read("notices.json", {}).values()):
+            return False
+        rows = {k: v for k, v in read("stops.json", {}).items() if now - v < max(every_hours, 1) * 3600}
+        if session_id in rows:
+            return False
+        rows[session_id] = now
+        write("stops.json", rows)
+        return True
 
 
 def drop_resolved(live_keys):

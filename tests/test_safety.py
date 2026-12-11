@@ -923,7 +923,7 @@ class PluginPackage(unittest.TestCase):
         srv = self.load("plugin-mcp.json")["mcpServers"]["yardkeeper"]
         self.assertEqual(srv["args"], ["-P", "-m", "yardkeeper", "mcp"])
         self.assertEqual(srv["env"]["PYTHONPATH"], "${CLAUDE_PLUGIN_ROOT}")
-        for ev in ("SessionStart", "UserPromptSubmit"):
+        for ev in ("SessionStart", "UserPromptSubmit", "Stop"):
             cmd = self.load("hooks/hooks.json")["hooks"][ev][0]["hooks"][0]["command"]
             self.assertIn("-P -m yardkeeper hook", cmd)
 

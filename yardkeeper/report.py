@@ -55,6 +55,33 @@ def calm(load):
     return "quiet" if load < 1 else "busy" if load < 3 else "very busy"
 
 
+def needs_you(snap, trend, cfg):
+    """What a person has to act on, in short lines. An idle session cannot be woken from here,
+    so whatever it holds is listed for the person."""
+    out = []
+    trees = [i for i in snap["items"] if i["kind"] == "worktree"]
+    done = lambda i: i["tier"] == 2  # merged and nothing in it would be lost
+    for s in snap["sessions"]:
+        if s.get("status") != "idle":
+            continue
+        mine = [i for i in trees if i.get("owner_id") == s["id"]]
+        finished, open_ = sum(map(done, mine)), sum(i.get("merged") == "no" for i in mine)
+        if finished or open_:
+            out.append(f"{clean(s['name'], 40)} is idle and holds {finished} removable and {open_} unmerged worktrees")
+    orphans = sum(1 for i in trees if done(i) and not i.get("owner_id"))
+    if orphans:
+        out.append(f"finished worktrees with no known session: {orphans}")
+    if snap["free"] < cfg.floor_gb * GB:
+        out.append(f"only {size(snap['free'])} of disk is free")
+    elif trend and trend["hours_to_floor"] is not None and trend["hours_to_floor"] <= 24:
+        out.append(f"disk reaches your floor in about {trend['hours_to_floor']:.0f} h")
+    if snap["load_per_core"] > cfg.max_load_per_core:
+        out.append("the machine is overloaded")
+    if snap.get("memory_note"):
+        out.append("memory is short")
+    return out
+
+
 def render(snap, trend=None, grown=(), full=False):
     used = f" ({100 - snap['free'] * 100 // snap['total']}% used)" if snap.get("total") else ""
     L = [f"Disk: {size(snap['free'])} free of {size(snap['total'])}{used} | machine {calm(snap['load_per_core'])}"
