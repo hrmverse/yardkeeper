@@ -284,6 +284,57 @@ def may_stop_remind(session_id, every_hours, wait=30.0):
         return True
 
 
+MAX_NOTES_PER_SESSION = 20
+
+
+def note_text(text, limit=2000):
+    """A person's note: printable characters and line breaks only."""
+    return "".join(c if c.isprintable() or c == "\n" else " " for c in str(text).replace("\r\n", "\n"))[:limit].strip()
+
+
+def post_note(session_id, text, now=None):
+    """Queue a note from the person for one session. Bounded per session and in total."""
+    session_id = clean(session_id, 80)
+    text = note_text(text)
+    if not text or not SAFE_ID.fullmatch(session_id):
+        raise ValueError("a note needs text and a session")
+    now = now or time.time()
+    with locked("notes"):
+        try:
+            rows = read("notes.json", [])
+        except ValueError:
+            rows = []
+        rows = [r for r in rows if isinstance(r, dict) and (not r.get("delivered") or now - r.get("at", 0) < 7 * 86400)]
+        if sum(r["session"] == session_id and not r.get("delivered") for r in rows) >= MAX_NOTES_PER_SESSION:
+            raise ValueError("that session already has 20 notes waiting")
+        rows.append({"session": session_id, "text": text, "at": now, "delivered": False})
+        write("notes.json", rows[-MAX_PRESENCE:])
+
+
+def has_notes(session_id):
+    try:
+        rows = read("notes.json", [])
+    except ValueError:
+        return False
+    return any(isinstance(r, dict) and r.get("session") == session_id and not r.get("delivered") for r in rows)
+
+
+def take_notes(session_id, wait=30.0):
+    session_id = clean(session_id, 80)
+    with locked("notes", wait):
+        try:
+            rows = read("notes.json", [])
+        except ValueError:
+            return []
+        mine = [r for r in rows if isinstance(r, dict) and r.get("session") == session_id and not r.get("delivered")]
+        for r in mine:
+            r["delivered"] = True
+            r["delivered_at"] = time.time()
+        if mine:
+            write("notes.json", rows)
+    return [note_text(r.get("text", "")) for r in mine]
+
+
 def drop_resolved(live_keys):
     with locked():
         notices = read("notices.json", {})

@@ -40,4 +40,4 @@ yardkeeper = "yardkeeper.cli:main"
 packages = ["yardkeeper"]
 
 [tool.setuptools.package-data]
-yardkeeper = ["skill.md"]
+yardkeeper = ["skill.md", "ui.html"]

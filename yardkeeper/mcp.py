@@ -103,7 +103,10 @@ def call(name, a):
             raise ValueError("unknown id")
         return _text(json.dumps(_public(by_id[a["id"]]), ensure_ascii=False), 4000)
     if name == "notices":
-        return "\n".join(board.take(str(a["session_id"]), wait=5)) or "none"
+        sid = str(a["session_id"])
+        notes = board.take_notes(sid, wait=5)
+        lines = [f"Note from the person at this computer: {n}" for n in notes] + board.take(sid, wait=5)
+        return "\n".join(lines) or "none"
     if name == "hello":
         board.see(str(a["session_id"]), str(a.get("agent", "agent")), str(a["cwd"]), wait=5)
         return "noted"

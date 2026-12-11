@@ -1,0 +1,299 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Yardkeeper Yard</title>
+<style>
+/* Layout: a garden plot. Machine health is the weather strip, sessions are little plots, the note shed sits to the right (below on phones). */
+:root{
+  --soil:#f3efe4; --bed:#fffdf7; --ink:#2b2a22; --muted:#6a6656; --line:#e2dcc9;
+  --leaf:#2f7a40; --leaf-soft:#dcefd9; --sun:#c98a10; --sun-soft:#f8ecc9; --tomato:#c2412d; --tomato-soft:#f7dcd6;
+  --sky:#2f64a5; --sky-soft:#dbe6f4; --on-leaf:#ffffff;
+  --display:ui-rounded,"SF Pro Rounded","Nunito","Trebuchet MS",system-ui,sans-serif;
+  --body:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+  --mono:ui-monospace,Menlo,Consolas,monospace;
+  color-scheme:light;
+}
+@media (prefers-color-scheme: dark){:root{
+  --soil:#1b1d17; --bed:#24271f; --ink:#ece8d8; --muted:#aaa692; --line:#3a3d32;
+  --leaf:#7cc98a; --leaf-soft:#2a3d2c; --sun:#f0c25a; --sun-soft:#3f3620; --tomato:#ef8a78; --tomato-soft:#46281f;
+  --sky:#8db4e6; --sky-soft:#22303f; --on-leaf:#12210f; color-scheme:dark}}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body{margin:0;background:var(--soil);color:var(--ink);font-family:var(--body);font-size:15px;line-height:1.45;padding:20px 16px 40px}
+.wrap{max-width:1180px;margin:0 auto;display:grid;gap:18px}
+h1,h2{font-family:var(--display);font-weight:650;margin:0;text-wrap:balance}
+h1{font-size:1.7rem;display:flex;align-items:center;gap:10px}
+h2{font-size:1.1rem}
+header{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px}
+.updated{font-size:.8rem;color:var(--muted)}
+.weather{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:10px}
+.w{background:var(--bed);border:1px solid var(--line);border-radius:14px;padding:10px 12px;display:grid;gap:4px}
+.w b{font-family:var(--display);font-size:1.35rem;font-weight:650;font-variant-numeric:tabular-nums}
+.w small{color:var(--muted)}
+.bar{height:6px;border-radius:6px;background:var(--line);overflow:hidden}
+.bar i{display:block;height:100%;border-radius:6px;width:0}
+.mood{font-size:.85rem}
+.connect{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:8px}
+.ag{background:var(--bed);border:1px solid var(--line);border-radius:14px;padding:10px 12px;display:flex;align-items:center;justify-content:space-between;gap:8px}
+.ag .n{font-weight:700}
+.ag .m{font-size:.76rem;color:var(--muted)}
+.ok-dot{font-size:.8rem;color:var(--leaf);font-weight:700;white-space:nowrap}
+.panel{background:var(--bed);border:1px solid var(--sky);border-radius:14px;padding:12px;display:grid;gap:8px}
+.panel ul{margin:0;padding-left:18px;font-size:.88rem}
+.main{display:grid;grid-template-columns:minmax(0,1fr) 370px;gap:18px;align-items:start}
+@media (max-width:900px){.main{grid-template-columns:1fr}}
+.bed{display:grid;gap:10px}
+.bedhead{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between}
+.filters{display:flex;flex-wrap:wrap;gap:6px}
+.chip{font:inherit;font-size:.84rem;border:1px solid var(--line);background:var(--bed);color:var(--ink);border-radius:999px;padding:4px 12px;cursor:pointer;min-height:36px}
+.chip[aria-pressed="true"]{background:var(--leaf-soft);border-color:var(--leaf)}
+button:focus-visible,input:focus-visible,textarea:focus-visible{outline:2px solid var(--sky);outline-offset:2px}
+.plot{background:var(--bed);border:1px solid var(--line);border-radius:16px;padding:10px 12px;display:grid;grid-template-columns:auto 54px minmax(0,1fr) auto;gap:10px;align-items:center;cursor:pointer}
+.plot.sel{border-color:var(--leaf);box-shadow:0 0 0 2px var(--leaf-soft)}
+.plot input{width:22px;height:22px;accent-color:var(--leaf);margin:0}
+.critter{width:54px;height:54px;display:block}
+.who{min-width:0;display:grid;gap:2px}
+.who .t{font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.who .d{color:var(--muted);font-size:.84rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.who code{font-family:var(--mono);font-size:.78rem}
+.tags{display:flex;flex-wrap:wrap;gap:5px;margin-top:3px}
+.tag{font-size:.75rem;border-radius:999px;padding:1px 8px;background:var(--soil);color:var(--muted);font-variant-numeric:tabular-nums}
+.tag.hot{background:var(--tomato-soft);color:var(--tomato)} .tag.warm{background:var(--sun-soft);color:var(--ink)} .tag.ok{background:var(--leaf-soft);color:var(--leaf)}
+.state{font-size:.78rem;font-weight:700;border-radius:999px;padding:3px 10px;white-space:nowrap}
+.s-busy{background:var(--sky-soft);color:var(--sky)} .s-idle{background:var(--sun-soft);color:var(--ink)} .s-waiting{background:var(--tomato-soft);color:var(--tomato)} .s-seen{background:var(--soil);color:var(--muted)}
+.reply{grid-column:3/5;font-size:.8rem;color:var(--muted)}
+.reply b{color:var(--leaf)}
+@media (max-width:540px){.plot{grid-template-columns:auto 44px minmax(0,1fr)}.critter{width:44px;height:44px}.state{grid-column:3;justify-self:start}.reply{grid-column:2/4}}
+.empty{background:var(--bed);border:1px dashed var(--line);border-radius:16px;padding:18px;color:var(--muted)}
+.shed{background:var(--bed);border:1px solid var(--line);border-radius:18px;padding:14px;display:grid;gap:12px;position:sticky;top:12px}
+@media (max-width:900px){.shed{position:static}}
+.to{font-size:.86rem;color:var(--muted)} .to b{color:var(--ink)}
+.seeds{display:grid;gap:6px}
+.seed{font:inherit;text-align:left;border:1px solid var(--line);background:var(--soil);color:var(--ink);border-radius:12px;padding:8px 10px;cursor:pointer;display:grid;gap:1px;min-height:48px}
+.seed:hover,.seed[aria-pressed="true"]{border-color:var(--leaf)}
+.seed span{font-size:.79rem;color:var(--muted)}
+label.lab{font-size:.82rem;color:var(--muted)}
+textarea,input[type=password]{font:inherit;width:100%;border-radius:12px;border:1px solid var(--line);background:var(--soil);color:var(--ink);padding:10px}
+textarea{min-height:120px;resize:vertical}
+.count{font-size:.75rem;color:var(--muted);text-align:right;font-variant-numeric:tabular-nums}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.btn{font:inherit;font-weight:700;border:0;border-radius:12px;padding:10px 16px;cursor:pointer;min-height:44px;background:var(--leaf);color:var(--on-leaf)}
+.btn.small{padding:6px 12px;min-height:38px}
+.btn.ghost{background:transparent;color:var(--ink);border:1px solid var(--line)}
+.btn:disabled{opacity:.45;cursor:not-allowed}
+.note{font-size:.8rem;color:var(--muted)}
+.toast{font-size:.86rem;border-radius:12px;padding:8px 10px;background:var(--leaf-soft)}
+.toast ul{margin:6px 0 0;padding-left:18px}
+.toast.bad{background:var(--tomato-soft);color:var(--ink)}
+.critter .eyes{transform-origin:27px 26px}
+@media (prefers-reduced-motion:no-preference){.critter .eyes{animation:blink 5s infinite}.busy .critter .body{animation:bob 1.2s ease-in-out infinite}}
+@keyframes blink{0%,94%,100%{transform:scaleY(1)}96%{transform:scaleY(.1)}}
+@keyframes bob{50%{transform:translateY(-2px)}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1><svg width="34" height="34" viewBox="0 0 34 34" aria-hidden="true"><rect x="3" y="20" width="28" height="10" rx="3" fill="var(--sun)"/><path d="M17 20V7" stroke="var(--leaf)" stroke-width="3" stroke-linecap="round"/><ellipse cx="12" cy="11" rx="6" ry="3.5" fill="var(--leaf)" transform="rotate(-25 12 11)"/><ellipse cx="22" cy="9" rx="6" ry="3.5" fill="var(--leaf)" transform="rotate(25 22 9)"/></svg>Yardkeeper Yard</h1>
+    <div class="row"><span class="updated" id="updated" aria-live="polite">Loading…</span><button class="btn ghost small" type="button" id="refresh">Refresh</button></div>
+  </header>
+
+  <div class="toast bad" id="loaderr" role="alert" hidden></div>
+
+  <section class="weather" aria-label="Machine" id="weather"></section>
+
+  <section aria-label="Agents" class="bed">
+    <div class="connect" id="agents"></div>
+    <div class="panel" id="preview" hidden>
+      <div id="preview-title"></div>
+      <ul id="preview-list"></ul>
+      <div class="note">Files that exist are backed up first. To undo later: <code>yardkeeper setup --remove</code></div>
+      <div class="row"><button class="btn small" type="button" id="preview-yes">Make these changes</button><button class="btn ghost small" type="button" id="preview-no">Cancel</button></div>
+      <div class="toast" id="preview-out" hidden></div>
+    </div>
+  </section>
+
+  <div class="main">
+    <section class="bed" aria-label="Sessions">
+      <div class="bedhead">
+        <h2>Sessions <span class="note" id="count"></span></h2>
+        <div class="filters" role="group" aria-label="Show">
+          <button class="chip" type="button" data-f="all" aria-pressed="true">All</button>
+          <button class="chip" type="button" data-f="heavy" aria-pressed="false">Heavy</button>
+          <button class="chip" type="button" data-f="idle" aria-pressed="false">Idle</button>
+          <button class="chip" type="button" id="selall">Select shown</button>
+          <button class="chip" type="button" id="selnone">Select none</button>
+        </div>
+      </div>
+      <div id="plots" class="bed"><div class="empty">Looking at the sessions on this computer…</div></div>
+    </section>
+
+    <aside class="shed" aria-label="Send a note">
+      <h2>Send a note</h2>
+      <div class="to" id="to">Pick sessions on the left.</div>
+      <div class="seeds" id="seeds"></div>
+      <label class="lab" for="msg">Your note. Sessions receive it as coming from you.</label>
+      <textarea id="msg" maxlength="2000" placeholder="Pick an idea above, or write your own"></textarea>
+      <div class="count" id="chars">0 / 2000</div>
+      <div id="pwrow"><label class="lab" for="pw">Your account password (checked once, never stored)</label><input type="password" id="pw" autocomplete="current-password"></div>
+      <div class="row">
+        <button class="btn" type="button" id="send" disabled>Send</button>
+        <button class="btn ghost" type="button" id="clear">Clear</button>
+      </div>
+      <div class="toast" id="toast" role="status" hidden></div>
+      <div class="note">A busy session reads the note at its next step. Claude Code and Antigravity also read it before they finish a turn. An idle session reads it when you next use it.</div>
+    </aside>
+  </div>
+</div>
+
+<script>
+const TOKEN="__TOKEN__";
+const seeds=[
+  {t:"Ease memory",s:"Fewer workers; stop simulators and browsers you aren't using",heavy:true,m:"The computer is short of memory. Please run at most 2 test workers, shut down simulators, dev servers, browsers and watchers you started and are not using, and start nothing heavy until memory recovers. Reply in one line with what you changed."},
+  {t:"Cool the CPU",s:"One heavy job at a time, at low priority",heavy:true,m:"Load is very high. Run one heavy job at a time, start long jobs with low priority (nice -n 10), move test runs to a remote machine where you can, and hold new builds for 30 minutes. Reply in one line with what you changed."},
+  {t:"Free disk space",s:"Remove your own finished worktrees and build output",m:"Disk space is low. Remove only your own finished, merged worktrees, and rebuildable build output (node_modules, build, .dart_tool) in worktrees you are done with. Never touch another session's work. Reply in one line with what you removed and how big it was."},
+  {t:"Merge and tidy",s:"Merge finished work, then clean up",m:"If your work is finished and its checks pass, merge it, then remove its worktree. If it is not finished, reply in one line with what is left."},
+  {t:"Status check",s:"One line: what you're doing and when you'll finish",m:"In one line: what are you working on, and when do you expect to finish?"}
+];
+const face={"Claude Code":"var(--sun)",Cursor:"var(--sky)",Antigravity:"var(--leaf)",Codex:"var(--tomato)"};
+let data=null, filter="all", busyNow=false;
+const picked=new Set();
+const el=id=>document.getElementById(id);
+const esc=v=>String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const gb=n=>n==null?"?":(n/2**30>=10?Math.round(n/2**30):(n/2**30).toFixed(1))+" GB";
+
+async function api(path,opts={}){
+  const r=await fetch(path,{...opts,headers:{"X-Yardkeeper-Token":TOKEN,...(opts.body?{"Content-Type":"application/json"}:{})}});
+  let j={}; try{j=await r.json()}catch(e){}
+  if(!r.ok){const e=new Error(j.error||`the server answered ${r.status}`);e.status=r.status;throw e}
+  return j;
+}
+function heavy(s){return (s.mem_gb||0)>=1||(s.cpu||0)>=100}
+function shown(){return (data?.sessions||[]).filter(s=>filter==="all"||(filter==="idle"?s.status==="idle":heavy(s)))}
+function critter(s){
+  const c=face[s.agent]||"var(--muted)", tired=heavy(s);
+  const mouth=s.status==="idle"?'<path d="M22 37h10" stroke="var(--ink)" stroke-width="2" stroke-linecap="round"/>':tired?'<path d="M21 39q6-5 12 0" stroke="var(--ink)" stroke-width="2" fill="none" stroke-linecap="round"/>':'<path d="M21 35q6 5 12 0" stroke="var(--ink)" stroke-width="2" fill="none" stroke-linecap="round"/>';
+  const sweat=tired?'<path d="M44 13q3 5 0 7q-3-2 0-7z" fill="var(--sky)"/>':"";
+  const zz=s.status==="idle"?'<text x="39" y="14" font-size="11" font-family="var(--display)" fill="var(--muted)">z</text>':"";
+  return `<svg class="critter" viewBox="0 0 54 54" aria-hidden="true"><g class="body"><ellipse cx="27" cy="31" rx="20" ry="18" fill="${c}"/><ellipse cx="27" cy="35" rx="12" ry="9" fill="var(--bed)" opacity=".55"/><g class="eyes"><circle cx="20" cy="26" r="3" fill="var(--ink)"/><circle cx="34" cy="26" r="3" fill="var(--ink)"/></g>${mouth}<path d="M27 13V7" stroke="var(--leaf)" stroke-width="2.5" stroke-linecap="round"/><ellipse cx="31" cy="7" rx="4" ry="2.2" fill="var(--leaf)"/></g>${sweat}${zz}</svg>`;
+}
+function renderWeather(){
+  const m=data.machine, usedPct=m.total?100-m.free*100/m.total:0;
+  const low=m.free<m.floor, loadPct=Math.min(100,m.load/(m.cores*m.max_load_per_core)*100);
+  const swap=m.swap, tiles=[
+    ["Disk free",gb(m.free),usedPct,low?"var(--tomato)":usedPct>85?"var(--sun)":"var(--leaf)",low?"Below your floor of "+gb(m.floor):usedPct>85?"Getting full":"Plenty of room"],
+    ["Swap in use",swap==null?"?":swap+"%",swap||0,(swap||0)>=80?"var(--tomato)":(swap||0)>=50?"var(--sun)":"var(--leaf)",swap==null?"Cannot tell":(swap>=80?"Memory is tight":"Memory is fine")],
+    [`Load (${m.cores} cores)`,m.load,loadPct,loadPct>=100?"var(--tomato)":loadPct>=50?"var(--sun)":"var(--leaf)",loadPct>=100?"Everyone is digging at once":loadPct>=50?"Busy":"Quiet"],
+    ["Reclaimable",gb(m.reclaim_safe+m.reclaim_ask),m.reclaim_safe+m.reclaim_ask?40:0,"var(--leaf)",`${gb(m.reclaim_safe)} safe, ${gb(m.reclaim_ask)} needs you`]];
+  el("weather").innerHTML=tiles.map(([k,v,p,c,mood])=>`<div class="w"><small>${esc(k)}</small><b>${esc(v)}</b><div class="bar"><i style="width:${Math.max(0,Math.min(100,p)).toFixed(0)}%;background:${c}"></i></div><span class="mood">${esc(mood)}</span></div>`).join("");
+}
+function renderAgents(){
+  const a=data.agents;
+  el("agents").innerHTML=a.length?a.map(x=>`<div class="ag"><div><div class="n">${esc(x.label)}</div><div class="m">${x.hookable?"reminders and notes":"tools only; no reminders"}</div></div>${x.connected?'<span class="ok-dot">Connected</span>':`<button class="btn small" type="button" data-connect="${esc(x.key)}">Connect</button>`}</div>`).join(""):'<div class="empty">No coding agents found on this computer.</div>';
+}
+function renderPlots(){
+  const all=data.sessions, list=shown();
+  let gone=0;
+  for(const id of [...picked]) if(!all.some(s=>s.id===id)){picked.delete(id);gone++}
+  if(gone) toast(`${gone} picked session${gone===1?" has":"s have"} ended, so ${gone===1?"it was":"they were"} unpicked.`,true);
+  el("count").textContent=`${list.length} of ${all.length}`;
+  if(!list.length){el("plots").innerHTML=`<div class="empty">${all.length?"No sessions match this filter.":"No agent sessions are running. Start Claude Code, Cursor, Codex or Antigravity and they appear here."}</div>`;}
+  else el("plots").innerHTML=list.map(s=>{
+    const st={busy:"working",idle:"idle",waiting:"waiting for you",seen:"seen recently"}[s.status]||s.status;
+    const mt=s.mem_gb==null?"":s.mem_gb>=1.4?"hot":s.mem_gb>=0.8?"warm":"ok", ct=s.cpu==null?"":s.cpu>=100?"hot":s.cpu>=40?"warm":"ok";
+    const trees=s.worktrees?`${s.worktrees} worktrees${s.finished?`, ${s.finished} finished`:""}${s.unmerged?`, ${s.unmerged} unmerged`:""}`:"";
+    return `<label class="plot ${picked.has(s.id)?"sel":""} ${s.status==="busy"?"busy":""}">
+      <input type="checkbox" data-id="${esc(s.id)}" ${picked.has(s.id)?"checked":""} aria-label="Select ${esc(s.agent)} ${esc(s.name)}">
+      ${critter(s)}
+      <div class="who"><div class="t">${esc(s.agent)} · ${esc(s.name)}</div>
+        <div class="d">working on <code>${esc(s.repo||"?")}</code>${s.branch?` · <code>${esc(s.branch)}</code>`:""}</div>
+        <div class="tags">${s.mem_gb!=null?`<span class="tag ${mt}">${s.mem_gb.toFixed(1)} GB</span><span class="tag ${ct}">${s.cpu}% CPU</span><span class="tag">${s.procs} process${s.procs===1?"":"es"}</span>`:'<span class="tag">use not measured</span>'}${trees?`<span class="tag">${esc(trees)}</span>`:""}</div></div>
+      <span class="state s-${esc(s.status)}">${esc(st)}</span>
+      ${s.answer?`<div class="reply">Last answer: <b>${esc(s.answer)}</b></div>`:""}
+    </label>`}).join("");
+  renderTo();
+}
+function renderTo(){
+  const names=(data?.sessions||[]).filter(s=>picked.has(s.id)).map(s=>`${s.agent} · ${s.name}`);
+  el("to").innerHTML=names.length?`To <b>${names.length}</b>: ${names.map(esc).join(", ")}`:"Pick sessions on the left.";
+  const needPw=data?.send_check!=="none";
+  el("pwrow").hidden=!needPw;
+  el("chars").textContent=`${el("msg").value.length} / 2000`;
+  el("send").disabled=busyNow||!names.length||!el("msg").value.trim()||(needPw&&!el("pw").value);
+}
+async function load(){
+  try{
+    data=await api("/api/state");
+    el("loaderr").hidden=true;
+    renderWeather();renderAgents();renderPlots();
+    el("updated").textContent="Updated "+new Date(data.ts*1000).toLocaleTimeString([], {hour:"2-digit",minute:"2-digit",second:"2-digit"});
+  }catch(e){
+    el("loaderr").textContent=e.status===403?"This page belongs to an earlier run of `yardkeeper ui`. Open the new link it printed in your terminal.":"Cannot reach Yardkeeper ("+e.message+"). Is `yardkeeper ui` still running? Start it again with: yardkeeper ui";
+    el("loaderr").hidden=false;
+    el("updated").textContent="Not updated";
+    if(!data){el("plots").innerHTML='<div class="empty">Nothing to show until Yardkeeper answers.</div>';}
+  }
+}
+function toast(text,bad){const t=el("toast");t.textContent=text;t.className="toast"+(bad?" bad":"");t.hidden=false}
+
+el("seeds").innerHTML=seeds.map((p,i)=>`<button class="seed" type="button" data-i="${i}" aria-pressed="false"><b>${esc(p.t)}</b><span>${esc(p.s)}</span></button>`).join("");
+el("seeds").addEventListener("click",e=>{
+  const b=e.target.closest(".seed"); if(!b) return;
+  const p=seeds[b.dataset.i];
+  el("msg").value=p.m;
+  document.querySelectorAll(".seed").forEach(x=>x.setAttribute("aria-pressed",x===b));
+  el("toast").hidden=true;
+  if(!picked.size&&data){
+    const want=p.heavy?data.sessions.filter(heavy):data.sessions;
+    want.forEach(s=>picked.add(s.id));renderPlots();
+    if(!want.length) toast(p.heavy?"No session is using much memory or CPU right now. Pick sessions on the left.":"No sessions are running.",false);
+  }
+  renderTo();
+});
+el("plots").addEventListener("change",e=>{const i=e.target.closest("input[data-id]"); if(!i) return; i.checked?picked.add(i.dataset.id):picked.delete(i.dataset.id); renderPlots()});
+document.querySelectorAll("[data-f]").forEach(b=>b.addEventListener("click",()=>{filter=b.dataset.f;document.querySelectorAll("[data-f]").forEach(x=>x.setAttribute("aria-pressed",String(x===b)));renderPlots()}));
+el("selall").addEventListener("click",()=>{shown().forEach(s=>picked.add(s.id));renderPlots()});
+el("selnone").addEventListener("click",()=>{picked.clear();renderPlots()});
+el("msg").addEventListener("input",()=>{el("toast").hidden=true;renderTo()});
+el("pw").addEventListener("input",renderTo);
+el("clear").addEventListener("click",()=>{picked.clear();el("msg").value="";el("pw").value="";el("toast").hidden=true;document.querySelectorAll(".seed").forEach(x=>x.setAttribute("aria-pressed","false"));renderPlots()});
+el("send").addEventListener("click",async()=>{
+  busyNow=true;renderTo();el("send").textContent="Sending…";
+  try{
+    const r=await api("/api/send",{method:"POST",body:JSON.stringify({sessions:[...picked],text:el("msg").value,password:el("pw").value})});
+    toast(`Sent to ${r.sent} session${r.sent===1?"":"s"}. Answers show on each plot.`);
+    el("msg").value="";picked.clear();document.querySelectorAll(".seed").forEach(x=>x.setAttribute("aria-pressed","false"));
+  }catch(e){toast(e.message,true)}
+  finally{el("pw").value="";busyNow=false;el("send").textContent="Send";renderPlots()}
+});
+let pending="";
+el("agents").addEventListener("click",async e=>{
+  const b=e.target.closest("[data-connect]"); if(!b) return;
+  pending=b.dataset.connect;
+  try{
+    const r=await api("/api/connect?agent="+encodeURIComponent(pending));
+    el("preview-title").innerHTML=`<b>Connect ${esc(r.agent)}?</b> Yardkeeper would make these changes:`;
+    el("preview-list").innerHTML=r.changes.map(c=>`<li>${esc(c)}</li>`).join("");
+    el("preview-out").hidden=true;el("preview-yes").disabled=false;el("preview-yes").hidden=false;el("preview-no").textContent="Cancel";el("preview").hidden=false;el("preview-yes").focus();
+  }catch(err){el("preview-title").textContent="Cannot connect: "+err.message;el("preview-list").innerHTML="";el("preview-yes").disabled=true;el("preview").hidden=false}
+});
+el("preview-no").addEventListener("click",()=>{el("preview").hidden=true;pending=""});
+el("preview-yes").addEventListener("click",async()=>{
+  el("preview-yes").disabled=true;
+  const out=el("preview-out");
+  try{
+    const r=await api("/api/connect",{method:"POST",body:JSON.stringify({agent:pending})});
+    out.className="toast";
+    out.innerHTML="<b>Done.</b> Restart that agent to pick it up.<ul>"+r.lines.map(l=>`<li>${esc(l)}</li>`).join("")+"</ul>";
+    el("preview-yes").hidden=true;el("preview-no").textContent="Close";
+  }catch(err){out.className="toast bad";out.textContent="Not finished: "+err.message;el("preview-yes").disabled=false}
+  out.hidden=false;load();
+});
+el("refresh").addEventListener("click",load);
+load();
+setInterval(()=>{if(!document.hidden&&!busyNow) load()},15000);
+</script>
+</body>
+</html>
