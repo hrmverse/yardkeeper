@@ -33,6 +33,8 @@ class Config:
     auto_clean: bool = False          # a safety gate: deleting unattended is opt-in
     fetch: bool = False               # network access and repository transport settings: opt in
     remind_every_hours: float = 4.0
+    remind_on_stop: bool = True     # deliver a reminder as a session finishes a turn (one extra turn)
+    notify_owner: bool = True        # desktop notification when something needs a person
     max_load_per_core: float = 3.0    # skip size measurements above this
     size_cache_hours: float = 6.0     # reuse measured sizes
     scratch_size_cache_hours: float = 3.0  # session scratch folders (display-only sizes, never acted on)
@@ -114,6 +116,8 @@ floor_gb = 50
 auto_clean = false         # true lets the hourly run delete provably orphaned build folders
 fetch = false              # true runs `git fetch` so squash merges are seen sooner
 remind_every_hours = 4
+remind_on_stop = true      # a session with a pending reminder reads it before it goes idle
+notify_owner = true        # desktop notification when something needs you
 ai_enabled = false         # true lets `yardkeeper advise` send without asking (costs money on your API account)
 
 # Repositories with their own guarded removal command:

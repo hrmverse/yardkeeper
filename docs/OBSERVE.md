@@ -43,3 +43,7 @@ Stop it:
 - 12-08 ~03:00: scans inspect up to four worktrees at once (one under load). Same snapshot, old versus
   new code: 255 items, identical decisions and order. 141 s to 85 s in a profile at background priority.
 - 12-08 ~03:40: a live API call of `advise` worked once (about 6 cents, nothing removed).
+- 12-11 ~00:00: the owner turned on the round: reminders about unmerged work once its session is idle,
+  delivery before Claude Code finishes a turn, and a "Needs you" list with a desktop notification.
+  Counts of notices before and after this line are not comparable. Auto-delete stays off. Seen the same
+  evening: on an overloaded machine (swap nearly full) one hourly run took more than two hours.

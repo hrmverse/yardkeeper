@@ -41,7 +41,7 @@ agents, shows exactly what it would change, and asks before changing anything. M
 
 | Agent | `setup` name | Tools and skill | Reminders |
 |---|---|---|---|
-| Claude Code | `claude` | yes | session start and each prompt |
+| Claude Code | `claude` | yes | session start, each prompt, and before it finishes a turn |
 | Codex CLI | `codex` | yes | session start and each prompt, after you trust them with `/hooks` |
 | Cursor | `cursor` | yes | session start only |
 | Gemini CLI | `gemini` | yes | no |
@@ -52,6 +52,13 @@ agents, shows exactly what it would change, and asks before changing anything. M
 Then ask the agent to "run a Yardkeeper round". Reminders are off unless you say yes (or pass
 `--notices`). `setup` changes only its own entry, keeps a `.yardkeeper-backup` copy of each file it
 edits, and leaves alone any file it cannot parse, telling you what to add by hand.
+
+With reminders on, the hourly run also follows up on work that is not merged yet, once the
+session that owns it is idle (Claude Code reports this; other agents do not). A pending reminder
+holds Claude Code for one extra turn before it stops, at most once per `remind_every_hours`
+(`remind_on_stop = false` turns that off). A session that is already idle cannot be woken, so the
+report starts with **Needs you**, and a desktop notification says the same on macOS and Linux
+(`notify_owner = false` turns it off). Run `yardkeeper setup` again to add the new hook.
 
 Checked on Linux, macOS and Windows with the real programs, without logging in (`agents` workflow,
 December 2026):

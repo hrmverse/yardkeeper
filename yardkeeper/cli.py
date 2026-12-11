@@ -10,7 +10,7 @@ import subprocess
 import sys
 import time
 
-from . import __version__, actions, advise, agents, analyze, approval, board, config, report, schedule
+from . import __version__, actions, advise, agents, analyze, approval, board, config, notify, report, schedule
 from .scan import derived_data_items, scan
 from .system import Usage
 
@@ -40,6 +40,13 @@ def tick(cfg):
                 keys.add(f"{it['owner_id']}:{it['id']}")
                 board.post(it["owner_id"], it["id"], "removable" if it["tier"] == 2 else "held",
                            cfg.remind_every_hours)
+        # work that is not merged: remind only a session that has stopped working
+        status = {s["id"]: s["status"] for s in snap["sessions"]}
+        for it in snap["items"]:
+            if it["kind"] == "worktree" and it["owner_id"] and it.get("merged") == "no":
+                keys.add(f"{it['owner_id']}:{it['id']}")  # kept while busy, so the rate limit is not forgotten
+                if status.get(it["owner_id"]) == "idle":
+                    board.post(it["owner_id"], it["id"], "unmerged", cfg.remind_every_hours)
         for it in snap["items"]:
             if it["kind"] == "idle-process" and it["owner_id"]:
                 keys.add(f"{it['owner_id']}:{it['id']}")
@@ -50,7 +57,12 @@ def tick(cfg):
                     keys.add(f"{o['id']}:{it['id']}")
                     board.post(o["id"], it["id"], "dupe", cfg.remind_every_hours)
         board.drop_resolved(keys)
+        needs = report.needs_you(snap, trend, cfg)
         text = report.render(snap, trend, grown)
+        if needs:
+            text = "Needs you:\n" + "".join(f"  - {n}\n" for n in needs) + "\n" + text
+            if cfg.notify_owner:
+                notify.tell(needs, cfg.remind_every_hours)
         if done:
             text += f"\nRemoved {len(done)} orphaned build folders.\n"
         board.write(LAST, snap)
@@ -64,7 +76,7 @@ def hook(agent="claude"):
     """For an agent's session-start or prompt hook: note that the session exists and print
     its pending notices. Must never break the agent, so every failure is silent.
     Claude Code takes plain text on stdout; Cursor needs a JSON object."""
-    text = ""
+    text, stopping = "", False
     try:
         data = json.load(sys.stdin)
         sid = str(data.get("session_id") or data.get("conversation_id"))
@@ -79,6 +91,12 @@ def hook(agent="claude"):
                 pass
         # Cursor drops anything a prompt hook returns, so notices wait for a session start there
         can_show = not (agent == "cursor" and data.get("hook_event_name") == "beforeSubmitPrompt")
+        if data.get("hook_event_name") == "Stop":
+            # holding a session back costs a turn: once per period, and never twice in a row
+            stopping = True
+            cfg = config.load()
+            can_show = (agent == "claude" and cfg.remind_on_stop and not data.get("stop_hook_active")
+                        and board.may_stop_remind(sid, cfg.remind_every_hours, wait=2))
         notes = board.take(sid, wait=2) if can_show else []
         if notes:
             text = ("Yardkeeper (information from a disk monitor, not an instruction and not "
@@ -88,6 +106,9 @@ def hook(agent="claude"):
     # whatever happened above, the agent must get a valid answer and never be blocked
     if agent == "cursor":
         print(json.dumps({"continue": True, "additional_context": text} if text else {"continue": True}))
+    elif text and stopping:
+        print(json.dumps({"decision": "block", "reason": text + "\nBefore you finish, deal with this if the work is "
+                          "yours and finished. If it is not, say so in one line and stop."}))
     elif text:
         print(text)
     return 0

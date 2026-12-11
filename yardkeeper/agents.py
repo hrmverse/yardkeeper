@@ -336,7 +336,7 @@ def steps(agent, notices):
         run = command()
         entry = {"hooks": [{"type": "command", "command": run[0], "args": [*run[1:], "hook"], "timeout": 5}]}
         out = [ClaudeServer(argv), Skill(base, agent)]
-        hooks = Hooks(join("settings.json"), ("SessionStart", "UserPromptSubmit"), entry)
+        hooks = Hooks(join("settings.json"), ("SessionStart", "UserPromptSubmit", "Stop"), entry)
     elif agent == "codex":
         line = agent_line([*command(), "hook", "--agent", "codex"], agent)
         entry = {"hooks": [{"type": "command", "command": line, "commandWindows": line, "timeout": 5}]}
