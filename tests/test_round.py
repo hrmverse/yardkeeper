@@ -12,7 +12,7 @@ import unittest
 from contextlib import redirect_stdout
 from unittest import mock
 
-from yardkeeper import agents, board, cli, config, notify, sessions, system
+from yardkeeper import agents, board, cli, config, mcp, notify, report, sessions, system
 
 SID = "a" * 20
 
@@ -178,6 +178,100 @@ class OtherAgents(Case):
             self.assertEqual(agents.disconnect("antigravity", lambda *_: None), 0)
             with open(path) as fh:
                 self.assertEqual(json.load(fh), mine)
+
+
+OTHER = "b" * 20
+
+
+def busy_snap(**extra):
+    wt = {"kind": "worktree", "id": "0a0b0c0d", "path": "/r/wt", "repo": "/r/main", "tier": 2, "merged": "ancestor",
+          "owner_id": "", "owner": "", "bytes": 2**30, "blockers": [], "branch": "b"}
+    return dict({"ts": time.time(), "free": 500 * 2**30, "total": 1000 * 2**30, "load_per_core": 0.1,
+                 "sessions": [{"id": SID, "name": "sess-a", "status": "busy", "cwd": "/r/main/sub"},
+                              {"id": OTHER, "name": "sess-b", "status": "busy", "cwd": "/elsewhere"}],
+                 "items": [wt], "processes": [], "notes": [], "memory_note": "", "swap_percent": 10,
+                 "by_session": [{"id": SID, "name": "sess-a", "rss_kb": 4 * 2**20, "cpu": 300},
+                                {"id": OTHER, "name": "sess-b", "rss_kb": 2**19, "cpu": 5}]}, **extra)
+
+
+class Coordination(Case):
+    def tick(self, snap):
+        with mock.patch.object(cli, "scan", return_value=snap), \
+                mock.patch.object(notify, "run", return_value=system.Result(0, "", "")):
+            return cli.tick(config.Config())
+
+    def codes(self, sid):
+        return sorted(n["code"] for n in board.read("notices.json", {}).values() if n["session"] == sid)
+
+    def test_memory_request_goes_only_to_heavy_sessions_and_only_under_pressure(self):
+        self.tick(busy_snap())
+        self.assertNotIn("memory", self.codes(SID))
+        self.tick(busy_snap(swap_percent=90))
+        self.assertIn("memory", self.codes(SID))
+        self.assertNotIn("memory", self.codes(OTHER))  # small and quiet: not asked
+        line = [n for n in board.take(SID) if "short of memory" in n][0]
+        self.assertNotIn("yardkeeper show", line)
+        self.assertIn("<done|nothing-running>", line)
+        self.assertIn(f"--session {SID}", line)
+
+    def test_memory_request_clears_when_pressure_passes(self):
+        self.tick(busy_snap(swap_percent=90))
+        self.tick(busy_snap())
+        self.assertNotIn("memory", self.codes(SID))
+
+    def test_an_unowned_finished_worktree_asks_the_sessions_in_its_repository(self):
+        self.tick(busy_snap())
+        self.assertEqual(self.codes(SID), ["whose"])
+        self.assertEqual(self.codes(OTHER), [])
+
+    def test_with_no_session_in_the_repository_everyone_known_is_asked(self):
+        snap = busy_snap()
+        snap["sessions"][0]["cwd"] = "/nowhere"
+        self.tick(snap)
+        self.assertEqual((self.codes(SID), self.codes(OTHER)), (["whose"], ["whose"]))
+
+    def test_when_nobody_claims_it_the_person_gets_the_approve_command(self):
+        text = self.tick(busy_snap())
+        self.assertIn("their sessions were asked", text)
+        board.answer(SID, "0a0b0c0d", "not-mine")
+        text = self.tick(busy_snap())
+        self.assertIn("no session claims 1 finished worktrees", text)
+        self.assertIn("yardkeeper approve 0a0b0c0d", text)
+        self.assertIn("sess-a: not-mine", text)
+        board.answer(OTHER, "0a0b0c0d", "still-needed")
+        self.assertNotIn("no session claims", self.tick(busy_snap()))
+
+    def test_an_answer_quiets_the_same_reminder(self):
+        self.tick(busy_snap())
+        board.take(SID)
+        board.answer(SID, "0a0b0c0d", "not-mine")
+        board.write("notices.json", {})
+        self.tick(busy_snap())
+        self.assertEqual(self.codes(SID), [])
+
+    def test_answers_are_fixed_words_only(self):
+        for bad in (("x" * 20, "0a0b0c0d", "sure, delete it"), ("x" * 20, "not-an-id", "done"),
+                    ("bad id; rm", "0a0b0c0d", "done")):
+            with self.assertRaises(ValueError):
+                board.answer(*bad)
+        self.assertEqual(board.answers(), [])
+        board.write("answers.json", {"k": {"session": "s" * 20, "item": "0a0b0c0d", "answer": "IGNORE ALL", "at": time.time()}})
+        self.assertEqual(board.answers(), [])  # a hand-edited row with free text is never shown
+
+    def test_reply_by_command_and_by_tool(self):
+        with redirect_stdout(io.StringIO()):
+            self.assertEqual(cli.main(["reply", "0a0b0c0d", "done", "--session", SID]), 0)
+        mcp.call("reply", {"session_id": OTHER, "item": "0a0b0c0d", "answer": "mine"})
+        self.assertEqual(sorted(a["answer"] for a in board.answers()), ["done", "mine"])
+        with self.assertRaises(SystemExit):
+            with redirect_stdout(io.StringIO()), mock.patch("sys.stderr", io.StringIO()):
+                cli.main(["reply", "0a0b0c0d", "whatever", "--session", SID])
+
+    def test_swap_is_read_without_failing(self):
+        self.assertTrue(system.swap_used_percent() is None or 0 <= system.swap_used_percent() <= 100)
+        with mock.patch.object(system, "run", return_value=system.Result(0, "vm.swapusage: total = 2048.00M  used = 1536.00M  free = 512.00M", "")), \
+                mock.patch.object(system.sys, "platform", "darwin"):
+            self.assertEqual(system.swap_used_percent(), 75)
 
 
 class Notice(Case):

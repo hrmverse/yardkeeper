@@ -186,15 +186,60 @@ PHRASES = {
                 "merge or push it and then remove the worktree",
     "dupe": "another session is running the same kind of heavy job right now; consider waiting a few minutes",
     "idle": "a server your session appears to have started has been idle for hours",
+    "memory": "the machine is short of memory and your session uses a large share of it: if you can, run fewer "
+              "workers at once, stop simulators, servers, browsers and watchers you started and are not using, "
+              "and wait before starting anything heavy",
+    "whose": "a finished worktree in a repository you work in has no known owner: is it yours?",
 }
+NO_DETAILS = {"memory"}  # not an item in the scan, so there is nothing to show
+
+# The only answers a session can give. Fixed words, so an answer never carries free text into a report.
+ANSWERS = ("done", "mine", "not-mine", "still-needed", "nothing-running")
+QUIET = {"mine": 24, "not-mine": 24 * 7, "still-needed": 24}  # hours an answer stops the same reminder
+SAFE_ID = re.compile(r"[A-Za-z0-9._-]{1,80}")
+
+
+def answer(session_id, item, word, now=None):
+    """Record a session's answer to one notice."""
+    session_id = clean(session_id, 80)
+    if word not in ANSWERS:
+        raise ValueError(f"answer must be one of: {', '.join(ANSWERS)}")
+    if not re.fullmatch(r"[0-9a-f]{8}", str(item)) or not SAFE_ID.fullmatch(session_id):
+        raise ValueError("unknown item or session")
+    now = now or time.time()
+    with locked("answers"):
+        try:
+            rows = read("answers.json", {})
+        except ValueError:
+            rows = {}
+        rows = {k: v for k, v in rows.items() if isinstance(v, dict) and now - v.get("at", 0) < 7 * 86400}
+        rows[f"{session_id}:{item}"] = {"session": session_id, "item": item, "answer": word, "at": now}
+        if len(rows) > MAX_PRESENCE:
+            rows = dict(sorted(rows.items(), key=lambda kv: kv[1]["at"])[-MAX_PRESENCE:])
+        write("answers.json", rows)
+
+
+def answers():
+    """Answers from the last seven days, only well-formed rows."""
+    try:
+        rows = read("answers.json", {})
+    except ValueError:
+        return []
+    now = time.time()
+    return [v for v in (rows.values() if isinstance(rows, dict) else [])
+            if isinstance(v, dict) and v.get("answer") in ANSWERS and now - v.get("at", 0) < 7 * 86400
+            and re.fullmatch(r"[0-9a-f]{8}", str(v.get("item"))) and SAFE_ID.fullmatch(str(v.get("session")))]
 
 
 def post(session_id, item, code, every_hours):
     """Queue a notice unless the same one was queued recently."""
     session_id = clean(session_id, 80)
+    k = f"{session_id}:{item}"
+    for a in answers():
+        if f"{a['session']}:{a['item']}" == k and time.time() - a["at"] < QUIET.get(a["answer"], 0) * 3600:
+            return False
     with locked():
         notices = read("notices.json", {})
-        k = f"{session_id}:{item}"
         old = notices.get(k)
         if old and time.time() - old["at"] < every_hours * 3600:
             return False
@@ -212,8 +257,15 @@ def take(session_id, wait=30.0):
             n["delivered"] = True
         if mine:
             write("notices.json", notices)
-    return [f"{PHRASES[n['code']]}. Details: yardkeeper show {n['item']}" for n in mine
-            if n.get("code") in PHRASES and re.fullmatch(r"[0-9a-f]{8}", str(n.get("item")))]
+    who = f" --session {session_id}" if SAFE_ID.fullmatch(session_id) else ""
+    out = []
+    for n in mine:
+        if n.get("code") not in PHRASES or not re.fullmatch(r"[0-9a-f]{8}", str(n.get("item"))):
+            continue
+        words = "done|nothing-running" if n["code"] == "memory" else "done|mine|not-mine|still-needed"
+        details = "" if n["code"] in NO_DETAILS else f" Details: yardkeeper show {n['item']}."
+        out.append(f"{PHRASES[n['code']]}.{details} Answer with: yardkeeper reply {n['item']} <{words}>{who}")
+    return out
 
 
 def may_stop_remind(session_id, every_hours, wait=30.0):

@@ -34,7 +34,8 @@ def attribute(procs, sessions):
     for p in procs or []:
         owner = _owner(p, by_pid, roots)
         label, kind = (owner["name"], "session") if owner else (_exe(p["command"]), "program")
-        r = rows.setdefault((kind, label), {"label": label, "kind": kind, "cpu": 0.0, "rss_kb": 0, "count": 0})
+        r = rows.setdefault((kind, label), {"label": label, "kind": kind, "cpu": 0.0, "rss_kb": 0, "count": 0,
+                                            "id": owner.get("id", "") if owner else ""})
         r["cpu"] += p["cpu"]
         r["rss_kb"] += p["rss_kb"]
         r["count"] += 1

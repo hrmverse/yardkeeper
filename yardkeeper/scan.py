@@ -11,7 +11,8 @@ from concurrent.futures import ThreadPoolExecutor
 
 from . import board, busy as busy_mod, gitinfo, policy, sessions as agents
 from .config import real
-from .system import Usage, dir_size, free_bytes, is_link, load_per_core, memory_free_percent, processes, total_bytes
+from .system import (Usage, dir_size, free_bytes, is_link, load_per_core, memory_free_percent, processes,
+                     swap_used_percent, total_bytes)
 
 
 SESSION_DIR = re.compile(r"[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}")
@@ -191,10 +192,14 @@ def scan(cfg, sizes=True, usage=None, progress=None, ignore_busy=False):
     small = cfg.min_output_mb * 1024 * 1024
     items = [i for i in items if i["kind"] != "build-output" or i["bytes"] is None or i["bytes"] >= small]
     probe = real(cfg.roots[0]) if cfg.roots else os.path.expanduser("~")
+    rows = busy_mod.attribute(procs, live)
     return {"ts": time.time(), "free": free_bytes(probe), "total": total_bytes(probe),
             "load_per_core": load_per_core(), "sessions": live, "items": items, "notes": notes, "temp": temp,
-            "memory_note": busy_mod.memory_note(memory_free_percent(), busy_mod.attribute(procs, live)),
+            "memory_note": busy_mod.memory_note(memory_free_percent(), rows),
+            "swap_percent": swap_used_percent(),
+            "by_session": [{"id": r["id"], "name": r["label"], "rss_kb": r["rss_kb"], "cpu": round(r["cpu"])}
+                           for r in rows if r["kind"] == "session" and r["id"]],
             "simulators": busy_mod.simulators(procs),
-            "why_busy": busy_mod.why_busy(busy_mod.attribute(procs, live), load_per_core(), os.cpu_count() or 1)
+            "why_busy": busy_mod.why_busy(rows, load_per_core(), os.cpu_count() or 1)
             if load_per_core() > cfg.max_load_per_core else "",
             "processes": process_findings(procs, gone)}
