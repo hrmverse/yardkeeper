@@ -34,6 +34,7 @@ class Config:
     fetch: bool = False               # network access and repository transport settings: opt in
     remind_every_hours: float = 4.0
     remind_on_stop: bool = True     # deliver a reminder as a session finishes a turn (one extra turn)
+    ui_send_check: str = "password"  # "password" or "none": what sending a note from `yardkeeper ui` needs
     notify_owner: bool = True        # desktop notification when something needs a person
     max_load_per_core: float = 3.0    # skip size measurements above this
     size_cache_hours: float = 6.0     # reuse measured sizes
@@ -81,6 +82,8 @@ def load(path=None):
         raise ValueError(f"unknown config keys: {', '.join(sorted(unknown))}")
     for key, value in data.items():
         check_type(key, value, getattr(Config(), key))
+    if data.get("ui_send_check", "password") not in ("password", "none"):
+        raise ValueError("config key 'ui_send_check' must be \"password\" or \"none\"")
     cfg = Config(**data)
     cfg.roots = [real(r) for r in cfg.roots]
     cfg.remove_commands = {real(k): v for k, v in cfg.remove_commands.items()}
@@ -118,6 +121,7 @@ fetch = false              # true runs `git fetch` so squash merges are seen soo
 remind_every_hours = 4
 remind_on_stop = true      # a session with a pending reminder reads it before it goes idle
 notify_owner = true        # desktop notification when something needs you
+ui_send_check = "password" # sending a note from `yardkeeper ui` asks for your account password ("none" to skip)
 ai_enabled = false         # true lets `yardkeeper advise` send without asking (costs money on your API account)
 
 # Repositories with their own guarded removal command:

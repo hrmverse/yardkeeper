@@ -76,6 +76,21 @@ reminders use them:
 
 Answers are fixed words so that no session's free text ever reaches another session or the report.
 
+## The yard (`yardkeeper ui`)
+
+    yardkeeper ui            # opens a page on this computer; Ctrl+C closes it
+
+One page with the machine's disk, swap and load, every agent session (agent, name, repository,
+branch, memory, CPU, worktrees, last answer), a Connect button for each agent found (it shows the
+exact changes first), and a note box with ready ideas: ease memory, cool the CPU, free disk space,
+merge and tidy, status check. A note goes to all or chosen sessions as a message from you.
+
+- It listens on 127.0.0.1 only and needs the random link it prints; it deletes nothing and stops nothing.
+- Sending asks for your account password, because any program running as you could start the page
+  too. `ui_send_check = "none"` in `config.toml` turns that off.
+- A busy session reads a note at its next step; Claude Code and Antigravity also read it before
+  they finish a turn. An idle session reads it when you next use it: Yardkeeper cannot wake one.
+
 Checked on Linux, macOS and Windows with the real programs, without logging in (`agents` workflow,
 December 2026):
 

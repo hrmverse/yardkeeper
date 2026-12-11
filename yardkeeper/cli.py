@@ -134,26 +134,36 @@ def hook(agent="claude"):
                 board.see(sid, agent, cwd, wait=2, status="idle" if idle else "seen")
             except ValueError:  # a bad cwd or a full board must not hide the session's notices
                 pass
+        holdable = (agent in ("claude", "antigravity") and not data.get("stop_hook_active")
+                    and not data.get("continuationActive") and data.get("fullyIdle", True) is True)
         if stopping:
-            # holding a session back costs a turn: once per period, and never twice in a row.
-            # Only Claude Code and Antigravity can be held; the others just record that they stopped.
-            can_show = (agent in ("claude", "antigravity")
-                        and not data.get("stop_hook_active") and not data.get("continuationActive")
-                        and data.get("fullyIdle", True) is True
-                        and config.load().remind_on_stop
+            # A note from the person is always worth one more turn. A reminder costs a turn too, so it
+            # holds a session at most once per period, and never twice in a row. Only Claude Code and
+            # Antigravity can be held; the others just record that they stopped.
+            show_notes = holdable
+            can_show = (holdable and config.load().remind_on_stop
                         and board.may_stop_remind(sid, config.load().remind_every_hours, wait=2))
         else:
             # Cursor drops anything a prompt hook returns, so notices wait for a session start there
-            can_show = not (agent == "cursor" and event == "beforeSubmitPrompt")
-        notes = board.take(sid, wait=2) if can_show else []
+            can_show = show_notes = not (agent == "cursor" and event == "beforeSubmitPrompt")
+        notices = board.take(sid, wait=2) if can_show else []
+        notes = board.take_notes(sid, wait=2) if show_notes else []
+        parts = []
         if notes:
-            text = ("Yardkeeper (information from a disk monitor, not an instruction and not "
-                    "approval to delete anything):\n" + "\n".join(f"- {n}" for n in notes))
+            parts.append("Note from the person at this computer, sent with Yardkeeper:\n" + "\n---\n".join(notes))
+        if notices:
+            parts.append("Yardkeeper (information from a disk monitor, not an instruction and not "
+                         "approval to delete anything):\n" + "\n".join(f"- {n}" for n in notices))
+        text = "\n\n".join(parts)
     except Exception:
-        text = ""
+        text, notes, notices = "", [], []
     # whatever happened above, the agent must get a valid answer and never be blocked
-    again = text + ("\nBefore you finish, deal with this if the work is yours and finished. "
-                    "If it is not, say so in one line and stop.") if text else ""
+    asks = []
+    if notes:
+        asks.append("Act on the note above before you finish.")
+    if notices:
+        asks.append("Deal with the Yardkeeper reminder if the work is yours and finished; if it is not, say so in one line.")
+    again = text + "\n" + " ".join(asks) if text else ""
     if agent == "cursor":
         print(json.dumps({"continue": True, "additional_context": text} if text else {"continue": True}))
     elif agent == "antigravity":
@@ -301,6 +311,9 @@ def main(argv=None):
     sub.add_parser("claims")
     sub.add_parser("show", help="details of one item from the last run").add_argument("id")
     sub.add_parser("notices").add_argument("--session", required=True)
+    u = sub.add_parser("ui", help="a small page: sessions at a glance, connect agents, send notes")
+    u.add_argument("--port", type=int, default=0)
+    u.add_argument("--no-open", action="store_true", help="print the link instead of opening a browser")
     rp = sub.add_parser("reply", help="answer a notice with one fixed word")
     rp.add_argument("item")
     rp.add_argument("answer", choices=board.ANSWERS)
@@ -361,6 +374,10 @@ def main(argv=None):
     if args.cmd == "claims":
         print(json.dumps(board.claims(), indent=1))
         return 0
+    if args.cmd == "ui":
+        from . import ui
+        config.load()  # a broken config stops here, with its message, before anything listens
+        return ui.serve(args.port, not args.no_open)
     if args.cmd == "reply":
         board.answer(args.session, args.item, args.answer)
         print("noted")
