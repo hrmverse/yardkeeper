@@ -6,8 +6,11 @@ everything else is kept, and leaves short notices for the agent sessions that ow
 finished work.
 
 Status: v0.1, Apache-2.0. Tested on macOS, Linux and Windows in CI; Windows approval checked on
-Windows Server 2022. Of the agent
-connections, only Claude Code has been checked in the real program.
+Windows Server 2022. It reminds sessions about unmerged work, asks the heaviest ones to ease
+memory, collects their one-word answers, and has a page (`yardkeeper ui`) to see every session and
+send notes. Of the agent connections, only Claude Code has been checked in the real program;
+Cursor, Codex, Antigravity and the page's password check are built from their documented
+formats and tests, and not yet seen in the real apps.
 
 ## Install
 

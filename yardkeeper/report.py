@@ -2,6 +2,8 @@
 # SPDX-License-Identifier: Apache-2.0
 
 """Human-readable summary."""
+import time
+
 from .analyze import GB
 from .board import clean
 from .system import norm
@@ -83,6 +85,10 @@ def needs_you(snap, trend, cfg):
         out.append(f"only {size(snap['free'])} of disk is free")
     elif trend and trend["hours_to_floor"] is not None and trend["hours_to_floor"] <= 24:
         out.append(f"disk reaches your floor in about {trend['hours_to_floor']:.0f} h")
+    lost = snap.get("simulators_lost")
+    if lost:
+        out.append(f"{lost['count']} simulators disappeared between two runs (about {time.strftime('%H:%M', time.localtime(lost['at']))}); "
+                   "Yardkeeper never removes simulators. See ~/Library/Logs/CoreSimulator/CoreSimulator.log")
     if snap["load_per_core"] > cfg.max_load_per_core:
         out.append("the machine is overloaded")
     swap = snap.get("swap_percent")

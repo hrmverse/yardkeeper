@@ -81,6 +81,14 @@ def temp_report(cfg, cache, measure, scratch_bytes):
             "top": rows[:8], "skipped": skipped}
 
 
+def simulator_devices():
+    """How many simulator device folders exist (information only; never touched). None if there is no such folder."""
+    try:
+        return sum(1 for e in os.scandir(real("~/Library/Developer/CoreSimulator/Devices")) if e.is_dir(follow_symlinks=False))
+    except OSError:
+        return None
+
+
 def derived_data_items(cfg, usage, claims):
     dd = real(cfg.derived_data)
     return [policy.derived_data_item(cfg, p, usage, claims)
@@ -200,6 +208,7 @@ def scan(cfg, sizes=True, usage=None, progress=None, ignore_busy=False):
             "by_session": [{"id": r["id"], "name": r["label"], "rss_kb": r["rss_kb"], "cpu": round(r["cpu"])}
                            for r in rows if r["kind"] == "session" and r["id"]],
             "simulators": busy_mod.simulators(procs),
+            "simulator_devices": simulator_devices(),
             "why_busy": busy_mod.why_busy(rows, load_per_core(), os.cpu_count() or 1)
             if load_per_core() > cfg.max_load_per_core else "",
             "processes": process_findings(procs, gone)}

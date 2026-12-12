@@ -276,6 +276,28 @@ class Coordination(Case):
             self.assertEqual(system.swap_used_percent(), 75)
 
 
+class SimulatorLoss(Case):
+    def run_tick(self, devices):
+        snap = snapshot(status="busy")
+        snap["simulator_devices"] = devices
+        with mock.patch.object(cli, "scan", return_value=snap), \
+                mock.patch.object(notify, "command", return_value=["notify"]), \
+                mock.patch.object(notify, "run", return_value=system.Result(0, "", "")):
+            return cli.tick(config.Config())
+
+    def test_a_sudden_loss_of_simulators_is_reported_and_stays_for_a_day(self):
+        self.assertNotIn("simulators disappeared", self.run_tick(6))
+        text = self.run_tick(0)
+        self.assertIn("6 simulators disappeared", text)
+        self.assertIn("never removes simulators", text)
+        self.assertIn("6 simulators disappeared", self.run_tick(0))  # still shown next hour
+
+    def test_small_changes_and_unreadable_folders_say_nothing(self):
+        self.run_tick(6)
+        self.assertNotIn("disappeared", self.run_tick(5))
+        self.assertNotIn("disappeared", self.run_tick(None))
+
+
 class Notice(Case):
     def test_the_same_kind_of_news_is_not_repeated_but_new_news_is(self):
         with mock.patch.object(notify, "run", return_value=system.Result(0, "", "")), \
