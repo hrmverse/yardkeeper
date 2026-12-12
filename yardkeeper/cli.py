@@ -23,6 +23,15 @@ def tick(cfg):
         started = time.time()
         rows = analyze.history()
         snap = scan(cfg)
+        before = (board.read(LAST, None) or {}).get("simulator_devices")
+        now = snap.get("simulator_devices")
+        # remembered across runs so a sudden loss is reported even though it happened between two runs
+        gone = (before or 0) - (now or 0) if before is not None and now is not None else 0
+        old = board.read("sim_loss.json", {})
+        if gone >= 3:
+            old = {"count": gone, "at": time.time()}
+            board.write("sim_loss.json", old)
+        snap["simulators_lost"] = old if old and time.time() - old.get("at", 0) < 86400 else None
         trend = analyze.forecast(rows + [{"ts": snap["ts"], "free": snap["free"]}], cfg.floor_gb * analyze.GB)
         grown = analyze.growth(rows, snap)
         analyze.record(snap)
