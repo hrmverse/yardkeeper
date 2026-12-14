@@ -89,6 +89,18 @@ def simulator_devices():
         return None
 
 
+def protected_state(cfg):
+    """How many entries each existing protected folder holds (information only; never touched).
+    -1 for a protected file. A path that does not exist is left out."""
+    out = {}
+    for p in cfg.protected_paths():
+        try:
+            out[p] = sum(1 for _ in os.scandir(p)) if os.path.isdir(p) else (-1 if os.path.exists(p) else None)
+        except OSError:
+            out[p] = None
+    return {k: v for k, v in out.items() if v is not None}
+
+
 def derived_data_items(cfg, usage, claims):
     dd = real(cfg.derived_data)
     return [policy.derived_data_item(cfg, p, usage, claims)
@@ -209,6 +221,7 @@ def scan(cfg, sizes=True, usage=None, progress=None, ignore_busy=False):
                            for r in rows if r["kind"] == "session" and r["id"]],
             "simulators": busy_mod.simulators(procs),
             "simulator_devices": simulator_devices(),
+            "protected_state": protected_state(cfg),
             "why_busy": busy_mod.why_busy(rows, load_per_core(), os.cpu_count() or 1)
             if load_per_core() > cfg.max_load_per_core else "",
             "processes": process_findings(procs, gone)}

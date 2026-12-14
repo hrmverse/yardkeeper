@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 
 """Human-readable summary."""
+import os
 import time
 
 from .analyze import GB
@@ -89,6 +90,13 @@ def needs_you(snap, trend, cfg):
     if lost:
         out.append(f"{lost['count']} simulators disappeared between two runs (about {time.strftime('%H:%M', time.localtime(lost['at']))}); "
                    "Yardkeeper never removes simulators. See ~/Library/Logs/CoreSimulator/CoreSimulator.log")
+    gone = snap.get("protected_lost")
+    if gone:
+        home = os.path.expanduser("~")
+        for g in gone["paths"]:
+            where = "~" + g["path"][len(home):] if g["path"].startswith(home) else g["path"]
+            out.append(f"protected folder lost entries between two runs (about {time.strftime('%H:%M', time.localtime(gone['at']))}): "
+                       f"{clean(where, 120)} had {g['was']}, now {g['now']}. Yardkeeper never touches it")
     if snap["load_per_core"] > cfg.max_load_per_core:
         out.append("the machine is overloaded")
     swap = snap.get("swap_percent")
@@ -131,8 +139,15 @@ def render(snap, trend=None, grown=(), full=False):
     if held:
         L += ["", "Kept, and why:"]
         shown = held if full else held[:6]
-        L += [f"  {size(i['bytes'])}  {clean(i['path'])}" + (f"  [{clean(i['owner'])}]" if i["owner"] else "") +
-              f"\n      {clean('; '.join(i['blockers']))}" for i in shown]
+        names = {s["id"]: s["name"] for s in snap["sessions"]}
+        said = {}
+        for a in sorted(snap.get("answers") or [], key=lambda a: a["at"]):
+            said.setdefault(a["item"], {})[a["session"]] = a["answer"]
+        for i in shown:
+            L.append(f"  {size(i['bytes'])}  {clean(i['path'])}" + (f"  [{clean(i['owner'])}]" if i["owner"] else "") +
+                     f"\n      {clean('; '.join(i['blockers']))}")
+            if said.get(i["id"]):
+                L.append("      answered: " + ", ".join(f"{clean(names.get(sid, sid[:8]), 30)} {w}" for sid, w in said[i["id"]].items()))
         if len(held) > len(shown):
             L.append(f"  and {len(held) - len(shown)} more, {size(total(held[len(shown):]))} "
                      "(yardkeeper scan --all lists every one)")

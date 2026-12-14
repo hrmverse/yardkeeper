@@ -13,6 +13,7 @@ from contextlib import redirect_stdout
 from unittest import mock
 
 from yardkeeper import agents, board, cli, config, mcp, notify, report, sessions, system
+from yardkeeper import scan as scan_mod
 
 SID = "a" * 20
 
@@ -296,6 +297,45 @@ class SimulatorLoss(Case):
         self.run_tick(6)
         self.assertNotIn("disappeared", self.run_tick(5))
         self.assertNotIn("disappeared", self.run_tick(None))
+
+
+class ProtectedLoss(Case):
+    def run_tick(self, state):
+        snap = snapshot(status="busy")
+        snap["protected_state"] = state
+        with mock.patch.object(cli, "scan", return_value=snap), \
+                mock.patch.object(notify, "command", return_value=["notify"]), \
+                mock.patch.object(notify, "run", return_value=system.Result(0, "", "")):
+            return cli.tick(config.Config())
+
+    def test_a_protected_folder_that_empties_or_vanishes_is_reported_and_stays_for_a_day(self):
+        self.assertNotIn("protected folder lost", self.run_tick({"/p/a": 9, "/p/b": 4}))
+        text = self.run_tick({"/p/a": 1, "/p/b": 4})
+        self.assertIn("/p/a had 9, now 1", text)
+        self.assertIn("never touches it", text)
+        self.assertIn("/p/a had 9, now 1", self.run_tick({"/p/a": 1, "/p/b": 4}))
+        self.assertIn("/p/b had 4, now 0", self.run_tick({"/p/a": 1}))
+
+    def test_small_changes_and_new_folders_say_nothing(self):
+        self.run_tick({"/p/a": 9})
+        self.assertNotIn("protected folder lost", self.run_tick({"/p/a": 7, "/p/new": 3}))
+
+    def test_real_scan_state_skips_missing_paths_and_counts_entries(self):
+        d = os.path.join(self.tmp, "keep")
+        os.makedirs(os.path.join(d, "x"))
+        cfg = config.Config(protected=[d, os.path.join(self.tmp, "absent")])
+        st = scan_mod.protected_state(cfg)
+        self.assertEqual(st[config.real(d)], 1)
+        self.assertNotIn(config.real(os.path.join(self.tmp, "absent")), st)
+
+
+class AnswerBesideItem(Case):
+    def test_a_still_needed_answer_shows_under_the_item_it_quiets(self):
+        ans = [{"session": SID, "item": "0123abcd", "answer": "still-needed", "at": time.time()}]
+        text = report.render(snapshot(answers=ans))
+        held = text.split("Kept, and why:")[1].split("Answers from sessions")[0]
+        self.assertIn("answered: sess-a still-needed", held)
+        self.assertNotIn("answered:", report.render(snapshot()))
 
 
 class Notice(Case):

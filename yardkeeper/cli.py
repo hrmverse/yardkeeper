@@ -31,6 +31,17 @@ def tick(cfg):
         if gone >= 3:
             old = {"count": gone, "at": time.time()}
             board.write("sim_loss.json", old)
+        lost_paths = []
+        was, is_ = (board.read(LAST, None) or {}).get("protected_state") or {}, snap.get("protected_state") or {}
+        for path, n in was.items():
+            m = is_.get(path)
+            if m is None or (n >= 3 and m <= n // 2 and n - m >= 3):
+                lost_paths.append({"path": path, "was": n, "now": m or 0})
+        oldp = board.read("protected_loss.json", {})
+        if lost_paths:
+            oldp = {"paths": lost_paths[:5], "at": time.time()}
+            board.write("protected_loss.json", oldp)
+        snap["protected_lost"] = oldp if oldp and time.time() - oldp.get("at", 0) < 86400 else None
         snap["simulators_lost"] = old if old and time.time() - old.get("at", 0) < 86400 else None
         trend = analyze.forecast(rows + [{"ts": snap["ts"], "free": snap["free"]}], cfg.floor_gb * analyze.GB)
         grown = analyze.growth(rows, snap)
