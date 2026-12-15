@@ -113,21 +113,11 @@ Gemini CLI starts MCP servers only in folders you have trusted; elsewhere it sho
 
 ## Coordinating sessions in practice
 
-Real excerpts (window background removed) from a Mac shared by six coding-agent sessions. One
-session runs the hourly round: it reads disk, load and each session's state, removes nothing of
-anyone else's, and reminds only sessions that have gone idle.
-
-![The round: free disk and load, which sessions are busy, idle or waiting, no reminders repeated](docs/img/coordination-1-check.png)
-
-A session that got the reminder cleaned up its own finished worktrees (about 4 GB), checked their
-commits were safe, and kept the ones still needed:
-
-![The reply: three finished worktrees removed by their owner, four kept until a merge lands](docs/img/coordination-2-reply.png)
-
-When the disk ran low, the owner asked one session to get everyone tidying. Each session removed only
-its own finished worktrees and said why it kept the rest; two replies took free space from 66 GB to 87 GB:
-
-![One session asks six others to clean up; two report what they removed and what they kept](docs/img/coordination-3-ask.png)
+One session runs the hourly round: it reads disk, load and each session's state, removes nothing of
+anyone else's, and reminds only sessions that have gone idle. A session that gets a reminder cleans up
+its own finished worktrees, checks their commits are safe, and keeps the ones still needed. When the
+disk runs low, you can ask one session to get everyone tidying: each removes only its own finished
+worktrees and says why it kept the rest.
 
 ## AI advice (optional, off by default)
 

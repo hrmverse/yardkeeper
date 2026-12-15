@@ -25,7 +25,7 @@ Verdict then: not safe to distribute.
 |dx|totals double counted; `clean` scanned everything; slow|fixed; fixed; size cache added (speed not re-measured)|no|
 |dx|`make` remove command could expand `$(...)`|refuse such paths|no|
 
-Still open: no licence (owner decision); Linux untested; item 15; `show` prints paths
+Still open: item 15; `show` prints paths
 an agent will read, so paths remain untrusted text there.
 
 The fixes have not had a second independent review.
