@@ -482,5 +482,5 @@ def run_setup(only, yes, notices, remove, preview, ask=input, say=print, tty=Non
     for a in targets:
         say(LABELS[a])
         failed += connect(a, notices, say)
-    say("\nRestart the agents, then check with: yardkeeper doctor\nTo undo: yardkeeper setup --remove")
+    say("\nRestart the agents, then check with: yardkeeper doctor\nSee every session and send them notes: yardkeeper ui\nTo undo: yardkeeper setup --remove")
     return 1 if failed else 0

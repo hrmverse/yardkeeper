@@ -316,5 +316,28 @@ class Advice(unittest.TestCase):
             advise.ask({"items": []}, "claude-opus-5-5", self.sdk({}, stop="refusal"))
 
 
+class UiIsMentioned(unittest.TestCase):
+    """A new install must say how to open the page that shows every session."""
+
+    def test_bare_command_and_doctor_name_the_ui(self):
+        out = io.StringIO()
+        with redirect_stdout(out):
+            self.assertEqual(cli.main([]), 0)
+        self.assertIn("yardkeeper ui", out.getvalue())
+        lines = []
+        with mock.patch.object(agents, "detect", return_value=[]), \
+                mock.patch.object(config, "load", return_value=config.Config()), \
+                mock.patch.object(cli.subprocess, "run", return_value=types.SimpleNamespace(stdout="")):
+            cli.doctor(say=lines.append)
+        self.assertTrue(any("yardkeeper ui" in line for line in lines))
+
+    def test_setup_ending_names_the_ui(self):
+        lines = []
+        with mock.patch.object(agents, "detect", return_value=["claude"]), \
+                mock.patch.object(agents, "connect", return_value=0):
+            agents.run_setup(None, True, False, False, False, say=lines.append, tty=False)
+        self.assertTrue(any("yardkeeper ui" in line for line in lines))
+
+
 if __name__ == "__main__":
     unittest.main()

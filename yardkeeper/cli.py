@@ -227,6 +227,7 @@ def start(roots):
         rows.append((f"yardkeeper approve {offered}", "remove that one item; asks for your account password"))
     rows.append(("yardkeeper schedule --write", "then run the command it prints: this report every hour"))
     rows.append(("yardkeeper setup", "connect your coding agents; shows the changes and asks first"))
+    rows.append(("yardkeeper ui", "open a page to see every agent session and send them notes"))
     print("Next steps (each one is optional):")
     for cmd, why in rows:
         print(f"  {cmd:<34}{why}")
@@ -286,6 +287,7 @@ def doctor(say=print):
     for a in found:
         state = {True: "connected", False: "not connected - run: yardkeeper setup", None: "cannot tell"}[agents.connected(a)]
         say(f"  {agents.LABELS[a]}: {state}")
+    say("see every session and send notes: yardkeeper ui")
     sdk = importlib.util.find_spec("anthropic") is not None
     key = any(os.environ.get(k) for k in ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN"))
     say(f"AI advice (optional): {'on' if cfg.ai_enabled else 'off'}; SDK {'installed' if sdk else 'not installed'}; "
@@ -363,7 +365,8 @@ def main(argv=None):
               "output, shows why everything else is kept, and removes nothing without your approval.\n\n"
               "Start here (reads only, takes a few minutes the first time):\n"
               "  yardkeeper start\n\n"
-              "Then: yardkeeper setup (connect coding agents), yardkeeper doctor (check), yardkeeper --help")
+              "Then: yardkeeper setup (connect coding agents), yardkeeper ui (see every session, send notes),\n"
+              "yardkeeper doctor (check), yardkeeper --help")
         return 0
 
     if args.cmd == "hook":
