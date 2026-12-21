@@ -1,5 +1,7 @@
 # Yardkeeper
 
+[![M8ven Score](https://m8ven.ai/badge/mcp/hrmverse-yardkeeper-m2v82v?v=237d0d74b4f6ebd24edb0d44ddf6e130)](https://m8ven.ai/mcp/hrmverse-yardkeeper-m2v82v?s=readme)
+
 Keeps a developer machine healthy when many coding agents share it. It watches disk,
 worktrees, build output and processes, works out what is safe to remove, shows why
 everything else is kept, and leaves short notices for the agent sessions that own
