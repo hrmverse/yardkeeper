@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 
 """The quick look: free disk, load and swap every few minutes, and the fixed requests it queues."""
+import json
 import os
 import shutil
 import tempfile
@@ -44,9 +45,17 @@ class Decide(Case):
     def test_low_disk_high_load_and_the_alarm_are_separate(self):
         d = watch.decide(self.cfg, reading(25, 0.5), [])
         self.assertTrue(d["disk"]); self.assertFalse(d["load"]); self.assertFalse(d["alarm"])
-        d = watch.decide(self.cfg, reading(80, 9.0), [])
+        now = time.time()
+        d = watch.decide(self.cfg, reading(80, 9.0, ts=now), [reading(80, 9.0, ts=now - 300)])
         self.assertTrue(d["load"]); self.assertFalse(d["disk"])
         self.assertTrue(watch.decide(self.cfg, reading(12, 0.5), [])["alarm"])
+
+    def test_one_high_load_reading_is_a_spike_not_overload(self):
+        now = time.time()
+        self.assertFalse(watch.decide(self.cfg, reading(80, 9.0, ts=now), [])["load"])  # nothing before it
+        self.assertFalse(watch.decide(self.cfg, reading(80, 9.0, ts=now), [reading(80, 0.5, ts=now - 300)])["load"])
+        self.assertFalse(watch.decide(self.cfg, reading(80, 9.0, ts=now), [reading(80, 9.0, ts=now - 3600)])["load"])  # too old
+        self.assertTrue(watch.decide(self.cfg, reading(80, 9.0, ts=now), [reading(80, 9.0, ts=now - 300)])["load"])
 
     def test_a_fast_fall_asks_before_the_threshold_but_only_when_space_is_already_short(self):
         now = time.time()
@@ -81,6 +90,7 @@ class Run(Case):
         tell.assert_not_called()  # 20 GB is above the 15 GB alarm
 
     def test_each_session_reads_the_request_with_its_fixed_phrase_and_reply_command(self):
+        board.append_line(watch.HISTORY, json.dumps(dict(reading(10, 9.0, ts=time.time() - 300), ts=time.time() - 300)))
         self.run_with(reading(10, 9.0))
         out = board.take("s" * 20)
         self.assertEqual(len(out), 2)
@@ -115,7 +125,7 @@ class Run(Case):
 
     def test_show_records_and_sends_nothing(self):
         result, tell = self.run_with(reading(5, 9.0), send=False)
-        self.assertTrue(result["disk"] and result["load"])
+        self.assertTrue(result["disk"]); self.assertFalse(result["load"])  # load needs two readings
         self.assertEqual(result["asked"], {})
         tell.assert_not_called()
         self.assertFalse(os.path.exists(os.path.join(self.tmp, watch.HISTORY)))

@@ -64,7 +64,10 @@ def decide(cfg, v, past):
     fell = drop_gb(v, past)
     disk = free_gb < cfg.ask_below_gb or (cfg.ask_drop_gb > 0 and fell >= cfg.ask_drop_gb
                                           and free_gb < 2 * cfg.ask_below_gb)
-    load = v["load_per_core"] > cfg.ask_load_per_core
+    # a spike is not overload: disk-heavy work (a big cleanup, an indexing run) inflates the load average for a
+    # minute, so load asks only when the previous quick look, within a quarter hour, was over the line too
+    last = [r for r in past if 0 < v["ts"] - r["ts"] <= 15 * 60 and isinstance(r.get("load_per_core"), (int, float))]
+    load = v["load_per_core"] > cfg.ask_load_per_core and bool(last) and last[-1]["load_per_core"] > cfg.ask_load_per_core
     return {"disk": disk, "load": load, "alarm": free_gb < cfg.alarm_below_gb,
             "free_gb": round(free_gb, 1), "fell_gb": round(fell, 1)}
 
