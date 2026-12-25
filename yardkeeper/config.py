@@ -34,8 +34,15 @@ class Config:
     fetch: bool = False               # network access and repository transport settings: opt in
     remind_every_hours: float = 4.0
     remind_on_stop: bool = True     # deliver a reminder as a session finishes a turn (one extra turn)
+    ui_idle_minutes: float = 120.0   # `yardkeeper ui` closes itself after this long without a request (0 = never)
     ui_send_check: str = "password"  # "password" or "none": what sending a note from `yardkeeper ui` needs
     notify_owner: bool = True        # desktop notification when something needs a person
+    watch_ask: bool = False           # a safety gate: `yardkeeper watch` sends its fixed notes to every session on its own
+    ask_below_gb: float = 30.0        # watch: free disk below this asks every session to commit, merge and clean up
+    ask_load_per_core: float = 4.0    # watch: load per core above this asks every session to run fewer workers
+    ask_drop_gb: float = 15.0         # watch: free disk falling this much in 30 minutes also asks (while under twice ask_below_gb)
+    alarm_below_gb: float = 15.0      # watch: desktop notification when free disk is below this
+    ask_every_hours: float = 3.0      # watch: the same request goes to the same session at most this often
     max_load_per_core: float = 3.0    # skip size measurements above this
     size_cache_hours: float = 6.0     # reuse measured sizes
     scratch_size_cache_hours: float = 3.0  # session scratch folders (display-only sizes, never acted on)
@@ -121,6 +128,11 @@ fetch = false              # true runs `git fetch` so squash merges are seen soo
 remind_every_hours = 4
 remind_on_stop = true      # a session with a pending reminder reads it before it goes idle
 notify_owner = true        # desktop notification when something needs you
+watch_ask = false          # true lets `yardkeeper watch` (every 5 minutes) send fixed notes to every session when disk or load is bad
+ask_below_gb = 30          # watch: free disk below this asks sessions to commit, merge and clean up
+ask_load_per_core = 4      # watch: load per core above this asks sessions to run fewer workers
+alarm_below_gb = 15        # watch: desktop notification below this
+ui_idle_minutes = 120      # the page (`yardkeeper ui`) closes itself after this long unused; 0 keeps it open
 ui_send_check = "password" # sending a note from `yardkeeper ui` asks for your account password ("none" to skip)
 ai_enabled = false         # true lets `yardkeeper advise` send without asking (costs money on your API account)
 

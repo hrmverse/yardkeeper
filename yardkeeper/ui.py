@@ -12,7 +12,10 @@ Boundaries:
   could start this server too, sending asks for the account password (unless the person set
   `ui_send_check = "none"`). The limit is the same as for approvals: a program that edits
   Yardkeeper's files directly is not stopped by this.
-- It never deletes anything and never stops a process."""
+- It never deletes anything and never signals a process. It cleans up after itself: one page at a time
+  (a second `yardkeeper ui` reopens the first), it closes itself after `ui_idle_minutes` without a
+  request, and `yardkeeper ui --stop` asks the running page to close through its own token-gated API."""
+import http.client
 import hashlib
 import json
 import os
@@ -166,7 +169,8 @@ def page(token):
         return fh.read().replace("__TOKEN__", token)
 
 
-def make_handler(token, port_ref, check=check_password):
+def make_handler(token, port_ref, check=check_password, hooks=None):
+    hooks = hooks or {}
     tries = []
     lock = threading.Lock()
 
@@ -219,6 +223,7 @@ def make_handler(token, port_ref, check=check_password):
                         raise Refused(403, "open the link printed by `yardkeeper ui`")
                     return self.reply(200, page(token), "text/html")
                 self.gate()
+                hooks.get("touch", lambda: None)()
                 cfg = config.load()
                 if path == "/api/state":
                     return self.reply(200, state(cfg))
@@ -237,8 +242,12 @@ def make_handler(token, port_ref, check=check_password):
         def do_POST(self):
             try:
                 self.gate()
+                hooks.get("touch", lambda: None)()
                 data = self.body()
                 cfg = config.load()
+                if self.path == "/api/stop":
+                    self.reply(200, {"stopping": True})
+                    return hooks.get("stop", lambda: None)()
                 if self.path == "/api/send":
                     with lock:
                         n = send(cfg, data.get("sessions"), data.get("text"), data.get("password"), tries, check)
@@ -261,17 +270,101 @@ def make_handler(token, port_ref, check=check_password):
     return Handler
 
 
-def serve(port=0, open_browser=True, say=lambda text: print(text, flush=True), check=check_password):
+FILE = "ui.json"
+WATCH_EVERY = 15.0  # seconds between looks at how long the page has been unused
+
+
+def running():
+    """The page that is already open: (port, token), or None. A record left by a page that died is removed."""
+    try:
+        rec = board.read(FILE, None)
+    except ValueError:
+        rec = None
+    if isinstance(rec, dict) and isinstance(rec.get("port"), int) and isinstance(rec.get("token"), str):
+        try:
+            if call(rec["port"], rec["token"], "GET", "/api/state").status == 200:
+                return rec["port"], rec["token"]
+        except (OSError, http.client.HTTPException):
+            pass
+    forget()
+    return None
+
+
+def forget(pid=None):
+    """Remove the record of an open page (only ours, when a pid is given)."""
+    try:
+        rec = board.read(FILE, None) or {}
+        if pid is None or rec.get("pid") == pid:
+            os.remove(os.path.join(board.home_dir(), FILE))
+    except (OSError, ValueError, AttributeError):
+        pass
+
+
+def call(port, token, method, path, timeout=3):
+    conn = http.client.HTTPConnection("127.0.0.1", port, timeout=timeout)
+    try:
+        headers = {"X-Yardkeeper-Token": token, "Content-Type": "application/json"}
+        conn.request(method, path, body=b"{}" if method == "POST" else None, headers=headers)
+        resp = conn.getresponse()
+        resp.read()
+        return resp
+    finally:
+        conn.close()
+
+
+def stop_running(say=lambda text: print(text, flush=True)):
+    """Ask the open page to close. Nothing is signalled: the page closes itself."""
+    found = running()
+    if not found:
+        say("No page is open.")
+        return 0
+    try:
+        call(found[0], found[1], "POST", "/api/stop")
+    except (OSError, http.client.HTTPException) as exc:
+        say(f"The page did not answer: {board.clean(exc, 120)}")
+        return 1
+    say("The page is closing.")
+    return 0
+
+
+def serve(port=0, open_browser=True, say=lambda text: print(text, flush=True), check=check_password,
+          idle_minutes=None, reuse=True):
+    if idle_minutes is None:
+        idle_minutes = config.load().ui_idle_minutes
+    found = running() if reuse else None
+    if found:
+        url = f"http://127.0.0.1:{found[0]}/?t={found[1]}"
+        say(f"Yardkeeper is already open at {url}\nClose it with: yardkeeper ui --stop")
+        if open_browser:
+            import webbrowser
+            webbrowser.open(url)
+        return 0
     token = secrets.token_urlsafe(24)
     port_ref = [port]
+    last = [time.monotonic()]
+    stop = threading.Event()
+    box = []
+    hooks = {"touch": lambda: last.__setitem__(0, time.monotonic()),
+             "stop": lambda: threading.Thread(target=lambda: box and box[0].shutdown(), daemon=True).start()}
     try:
-        httpd = ThreadingHTTPServer(("127.0.0.1", port), make_handler(token, port_ref, check))
+        httpd = ThreadingHTTPServer(("127.0.0.1", port), make_handler(token, port_ref, check, hooks))
     except OSError as exc:
         say(f"Cannot listen on port {port}: {exc.strerror}. Leave out --port to use any free one.")
         return 1
+    box.append(httpd)
     port_ref[0] = httpd.server_address[1]
+    board.write(FILE, {"pid": os.getpid(), "port": port_ref[0], "token": token, "at": time.time()})
     url = f"http://127.0.0.1:{port_ref[0]}/?t={token}"
-    say(f"Yardkeeper is open at {url}\nKeep this window open; press Ctrl+C to close it.")
+    idle = f"; it closes itself after {idle_minutes:g} minutes unused" if idle_minutes else ""
+    say(f"Yardkeeper is open at {url}\nKeep this window open; press Ctrl+C to close it{idle}.")
+
+    def watchdog():
+        while not stop.wait(WATCH_EVERY):
+            if idle_minutes and time.monotonic() - last[0] > idle_minutes * 60:
+                say(f"Closed: no request for {idle_minutes:g} minutes. Run yardkeeper ui to open it again.")
+                httpd.shutdown()
+                return
+    threading.Thread(target=watchdog, daemon=True).start()
     if open_browser:
         import webbrowser
         threading.Timer(0.3, webbrowser.open, (url,)).start()
@@ -280,7 +373,9 @@ def serve(port=0, open_browser=True, say=lambda text: print(text, flush=True), c
     except KeyboardInterrupt:
         pass
     finally:
+        stop.set()
         httpd.server_close()
+        forget(os.getpid())
     return 0
 
 

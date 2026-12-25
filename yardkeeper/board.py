@@ -189,9 +189,15 @@ PHRASES = {
     "memory": "the machine is short of memory and your session uses a large share of it: if you can, run fewer "
               "workers at once, stop simulators, servers, browsers and watchers you started and are not using, "
               "and wait before starting anything heavy",
+    "disk": "the machine is short of disk space: commit work worth keeping, merge or push finished branches, and "
+            "remove your own finished worktrees and build output once their commits are safe (keep anything with "
+            "unpushed work or files that cannot be rebuilt); start no new large worktrees until space is back",
+    "load": "the machine is overloaded: cap your test and build workers at 2, run one heavy command at a time, "
+            "start no new agents, worktrees or installs until load drops, and stop servers, simulators and "
+            "browsers you are not using",
     "whose": "a finished worktree in a repository you work in has no known owner: is it yours?",
 }
-NO_DETAILS = {"memory"}  # not an item in the scan, so there is nothing to show
+NO_DETAILS = {"memory", "disk", "load"}  # not an item in the scan, so there is nothing to show
 
 # The only answers a session can give. Fixed words, so an answer never carries free text into a report.
 ANSWERS = ("done", "mine", "not-mine", "still-needed", "nothing-running")
@@ -262,7 +268,8 @@ def take(session_id, wait=30.0):
     for n in mine:
         if n.get("code") not in PHRASES or not re.fullmatch(r"[0-9a-f]{8}", str(n.get("item"))):
             continue
-        words = "done|nothing-running" if n["code"] == "memory" else "done|mine|not-mine|still-needed"
+        words = ("done|nothing-running" if n["code"] in ("memory", "load") else "done|still-needed" if n["code"] == "disk"
+                 else "done|mine|not-mine|still-needed")
         details = "" if n["code"] in NO_DETAILS else f" Details: yardkeeper show {n['item']}."
         out.append(f"{PHRASES[n['code']]}.{details} Answer with: yardkeeper reply {n['item']} <{words}>{who}")
     return out
@@ -335,7 +342,12 @@ def take_notes(session_id, wait=30.0):
     return [note_text(r.get("text", "")) for r in mine]
 
 
+WATCH_CODES = ("disk", "load")  # sent by `yardkeeper watch`, not by the scan, so the scan must not forget them
+
+
 def drop_resolved(live_keys):
+    now = time.time()
     with locked():
         notices = read("notices.json", {})
-        write("notices.json", {k: v for k, v in notices.items() if k in live_keys})
+        write("notices.json", {k: v for k, v in notices.items() if k in live_keys or (
+            v.get("code") in WATCH_CODES and now - v.get("at", 0) < 86400)})

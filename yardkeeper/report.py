@@ -107,7 +107,9 @@ def needs_you(snap, trend, cfg):
 
 def render(snap, trend=None, grown=(), full=False):
     used = f" ({100 - snap['free'] * 100 // snap['total']}% used)" if snap.get("total") else ""
-    L = [f"Disk: {size(snap['free'])} free of {size(snap['total'])}{used} | machine {calm(snap['load_per_core'])}"
+    L = [f"Report from {time.strftime('%H:%M', time.localtime(snap['ts']))}; "
+         "for a quick current reading run: yardkeeper watch --show",
+         f"Disk: {size(snap['free'])} free of {size(snap['total'])}{used} | machine {calm(snap['load_per_core'])}"
          f" | {len(snap['sessions'])} agent sessions"]
     safe = total([i for i in snap["items"] if i["tier"] == 1])
     asks = total([i for i in snap["items"] if i["tier"] == 2])

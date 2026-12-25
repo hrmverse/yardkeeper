@@ -21,15 +21,15 @@ def command(text, platform=None):
     return None
 
 
-def tell(lines, every_hours):
+def tell(lines, every_hours, name="notified.json"):
     """One notification, at most once per period. Numbers change every hour, so they do not
     count as news; a new kind of line does."""
     kinds = sorted({"".join(c for c in line if not c.isdigit()) for line in lines})
-    last = board.read("notified.json", {})
+    last = board.read(name, {})
     if not set(kinds) - set(last.get("kinds", [])) and time.time() - last.get("at", 0) < every_hours * 3600:
         return False
     argv = command(board.clean("; ".join(lines), 220) + ". See ~/.yardkeeper/report.txt")
     if not argv or run(argv, timeout=10).rc != 0:
         return False
-    board.write("notified.json", {"at": time.time(), "kinds": kinds})
+    board.write(name, {"at": time.time(), "kinds": kinds})
     return True

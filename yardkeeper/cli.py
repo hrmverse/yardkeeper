@@ -6,13 +6,15 @@ import hashlib
 import importlib.util
 import json
 import os
+import shlex
 import shutil
 import subprocess
 import sys
 import time
 
-from . import __version__, actions, advise, agents, analyze, approval, board, config, notify, report, schedule
+from . import __version__, actions, advise, agents, analyze, approval, board, config, notify, report, schedule, watch
 from .scan import derived_data_items, scan
+from . import system
 from .system import Usage, inside
 
 LAST = "last_scan.json"
@@ -262,6 +264,7 @@ def safe_write(path, text, replace=False, encoding=None):
 
 
 def doctor(say=print):
+    from . import ui
     """One screen: is it set up, and does each part answer?"""
     run = [*agents.command(), "mcp"]
     hello = json.dumps({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}}) + "\n"
@@ -281,13 +284,20 @@ def doctor(say=print):
     say("settings: " + (", ".join(cfg.roots) if cfg.roots else "none yet - run: yardkeeper start"))
     snap = board.read(LAST, None) or {}
     age = (time.time() - snap["ts"]) / 3600 if snap.get("ts") else None
-    say("last report: " + ("none yet" if age is None else f"{age:.1f} hours ago"))
+    say("last report: " + ("none yet" if age is None else f"{age:.1f} hours ago"
+                           + ("  (the scan is slow or stuck: run `yardkeeper watch` for a quick look)" if age > 2 else "")))
+    quick = board.read(watch.STATE, None) or {}
+    qage = (time.time() - quick["at"]) / 60 if quick.get("at") else None
+    say("quick check (every 5 minutes): " + ("never ran - run: yardkeeper schedule --write" if qage is None
+                                             else f"{qage:.0f} minutes ago" + ("  (not running: run yardkeeper schedule --write)" if qage > 30 else "")))
+    say("sessions are asked automatically when disk or load is bad: " + ("on" if cfg.watch_ask else "off (watch_ask = true in config.toml turns it on)"))
     found = agents.detect()
     say("coding agents:" if found else "coding agents: none found")
     for a in found:
         state = {True: "connected", False: "not connected - run: yardkeeper setup", None: "cannot tell"}[agents.connected(a)]
         say(f"  {agents.LABELS[a]}: {state}")
-    say("see every session and send notes: yardkeeper ui")
+    page = ui.running()
+    say("see every session and send notes: yardkeeper ui" + (f"  (a page is open now on port {page[0]}; close it with yardkeeper ui --stop)" if page else ""))
     sdk = importlib.util.find_spec("anthropic") is not None
     key = any(os.environ.get(k) for k in ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN"))
     say(f"AI advice (optional): {'on' if cfg.ai_enabled else 'off'}; SDK {'installed' if sdk else 'not installed'}; "
@@ -320,6 +330,8 @@ def main(argv=None):
     st0 = sub.add_parser("start", help="first run with no setup: find repositories, show what it sees")
     st0.add_argument("--root", action="append", default=[], help="a folder of repositories (default: detected)")
     sub.add_parser("tick", help="hourly run: scan, analyse, notify, report")
+    w = sub.add_parser("watch", help="quick look every 5 minutes: free disk, load and swap; asks sessions for help when they are bad")
+    w.add_argument("--show", action="store_true", help="say what it would do, send nothing and record nothing")
     sub.add_parser("clean", help="orphaned build folders").add_argument("--apply", action="store_true")
     a = sub.add_parser("approve", help="remove items you have reviewed (needs a terminal)")
     a.add_argument("ids", nargs="+")
@@ -336,6 +348,9 @@ def main(argv=None):
     u = sub.add_parser("ui", help="a small page: sessions at a glance, connect agents, send notes")
     u.add_argument("--port", type=int, default=0)
     u.add_argument("--no-open", action="store_true", help="print the link instead of opening a browser")
+    u.add_argument("--stop", action="store_true", help="close the page that is open (it closes itself; nothing is signalled)")
+    u.add_argument("--new", action="store_true", help="open a second page instead of reopening the first")
+    u.add_argument("--idle-minutes", type=float, default=None, help="close after this long unused (default: ui_idle_minutes, 120)")
     rp = sub.add_parser("reply", help="answer a notice with one fixed word")
     rp.add_argument("item")
     rp.add_argument("answer", choices=board.ANSWERS)
@@ -358,6 +373,8 @@ def main(argv=None):
     ad.add_argument("--limit", type=int, default=advise.MAX_ITEMS, help="how many of the largest items")
     sc = sub.add_parser("schedule", help="set up the hourly read-only report")
     sc.add_argument("--write", action="store_true", help="save the schedule files")
+    sc.add_argument("--start", action="store_true", help="with --write: also start both jobs (macOS and Linux; Windows prints the command)")
+    sc.add_argument("--remove", action="store_true", help="stop both jobs and delete the job files Yardkeeper wrote")
     sc.add_argument("--show", action="store_true", help="print the files instead of saving them")
     args = p.parse_args(argv)
     if args.cmd is None:
@@ -400,7 +417,9 @@ def main(argv=None):
     if args.cmd == "ui":
         from . import ui
         config.load()  # a broken config stops here, with its message, before anything listens
-        return ui.serve(args.port, not args.no_open)
+        if args.stop:
+            return ui.stop_running()
+        return ui.serve(args.port, not args.no_open, idle_minutes=args.idle_minutes, reuse=not args.new)
     if args.cmd == "reply":
         board.answer(args.session, args.item, args.answer)
         print("noted")
@@ -424,6 +443,19 @@ def main(argv=None):
                               limit=args.limit, tty=sys.stdin.isatty())
         except advise.Unavailable as exc:
             raise SystemExit(str(exc))
+    if args.cmd == "watch":
+        cfg = config.load()
+        result = watch.run(cfg, send=not args.show)
+        if result is None:
+            print("another quick look is still running")
+            return 0
+        print(watch.line(result, cfg))
+        return 0
+    if args.cmd == "schedule" and args.remove:
+        for line in schedule.remove():
+            print(line)
+        print("Done. Your reports and settings in ~/.yardkeeper were kept.")
+        return 0
     if args.cmd == "schedule":
         out, load_cmd = schedule.files()
         for path, body in out.items():
@@ -433,11 +465,16 @@ def main(argv=None):
             elif args.show:
                 print(f"# {path}\n{body}")
         if args.write:
-            print("\nThat only saves the schedule. To start it (runs this report every hour; it deletes nothing):\n  " + load_cmd)
+            if not args.start:
+                print("\nThat only saves the schedules. To start them (the full report every hour and a quick disk and load check every 5 minutes; they delete nothing):\n  " + load_cmd + "\nOr do both steps at once next time: yardkeeper schedule --write --start")
             if load_cmd.startswith("systemctl"):
                 print("On a server, also run  loginctl enable-linger  or it stops when you log out.")
+            if args.start and sys.platform != "win32":
+                for cmd in load_cmd.split("\n  "):
+                    r = system.run(shlex.split(cmd), timeout=60)
+                    print(("started: " if r.rc == 0 else "could not start (already running?): ") + cmd)
         else:
-            print("This sets up an hourly read-only report in the background; it deletes nothing.\n"
+            print("This sets up two background jobs: a full report every hour and a quick disk and load check every 5 minutes; neither deletes anything.\n"
                   "  1. yardkeeper schedule --write      saves the schedule files\n"
                   f"  2. {load_cmd}\n"
                   "     (printed again after step 1)\n"

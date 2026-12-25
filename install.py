@@ -103,14 +103,14 @@ def uninstall():
     p = paths()
     if os.path.exists(p["exe"]):
         subprocess.call([p["exe"], "setup", "--remove", "--yes"])
+        subprocess.call([p["exe"], "schedule", "--remove"])  # the hourly and 5-minute jobs, if they were set up
     if os.path.lexists(p["launcher"]) and our_launcher(p):
         os.remove(p["launcher"])
         say("removed %s" % p["launcher"])
     if os.path.exists(os.path.join(p["app"], MARK)):
         shutil.rmtree(p["app"])
         say("removed %s" % p["app"])
-    say("Your settings and reports in %s were kept. If you scheduled the hourly report, stop it too\n"
-        "(see README, 'Uninstall')." % data_dir())
+    say("Your settings and reports in %s were kept; delete that folder too if you want everything gone." % data_dir())
     return 0
 
 
@@ -140,7 +140,11 @@ def main(argv=None):
         say("\n%s is not on your PATH. Add it:" % p["bin"])
         say(path_advice(p["bin"], sys.platform, os.environ.get("SHELL", "")))
         say("then open a new terminal.")
-    say("\nDone. Next:  %s start      (reads only; shows what it sees)" % run)
+    say("\nDone. Next:")
+    say("  %s start               reads only; shows what it sees" % run)
+    say("  %s schedule --write --start   hourly report and a 5-minute disk and load check (delete nothing)" % run)
+    say("  %s ui                  open the page that shows every session" % run)
+    say("  %s doctor              check that everything is connected" % run)
     return 0
 
 

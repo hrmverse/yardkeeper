@@ -7,36 +7,61 @@ worktrees, build output and processes, works out what is safe to remove, shows w
 everything else is kept, and leaves short notices for the agent sessions that own
 finished work.
 
-Status: v0.1, Apache-2.0. Tested on macOS, Linux and Windows in CI; Windows approval checked on
+Status: v0.3, Apache-2.0. Tested on macOS, Linux and Windows in CI; Windows approval checked on
 Windows Server 2022. It reminds sessions about unmerged work, asks the heaviest ones to ease
 memory, collects their one-word answers, and has a page (`yardkeeper ui`) to see every session and
 send notes. Of the agent connections, only Claude Code has been checked in the real program;
 Cursor, Codex, Antigravity and the page's password check are built from their documented
 formats and tests, and not yet seen in the real apps.
 
-## Install
+## Quick start (five minutes)
 
-You need **git** and **Python 3.11 or newer**. Nothing else.
+You need **git** and **Python 3.11 or newer**. Nothing else. (Missing Python? `brew install python`,
+`winget install Python.Python.3.12`, or your Linux package manager; Debian and Ubuntu also need `python3-venv`.)
+
+**1. Install** (macOS, Linux, Windows). Run these in your own terminal; the installer asks before it changes anything.
 
 | System | Run this |
 |---|---|
-| Any system, with pipx | `pipx install yardkeeper` (or `pip install yardkeeper`), then `yardkeeper setup` |
+| Any system, with pipx | `pipx install yardkeeper`, then `yardkeeper setup` |
 | macOS, Linux | `git clone https://github.com/hrmverse/yardkeeper && python3 yardkeeper/install.py` |
-| Windows | `git clone https://github.com/hrmverse/yardkeeper; py yardkeeper\\install.py` |
+| Windows | `git clone https://github.com/hrmverse/yardkeeper; py yardkeeper\install.py` |
 
-The installer makes its own Python environment, adds a `yardkeeper` command, then finds your coding
-agents, shows exactly what it would change, and asks before changing anything. Missing Python? `brew install python`,
-`winget install Python.Python.3.12`, or your Linux package manager. Debian and Ubuntu also need
-`python3-venv`.
+The installer makes its own Python environment in `~/.yardkeeper/app`, puts a `yardkeeper` command in
+`~/.local/bin`, and offers to connect your coding agents. If it says the folder is not on your PATH, copy the
+one line it prints, then open a new terminal. Check with `yardkeeper --version` and `yardkeeper doctor`.
+
+**2. Look around** (reads only, deletes nothing): `yardkeeper start`
+
+**3. Turn on the background jobs**: `yardkeeper schedule --write --start`
+This starts two jobs: a full report every hour (`~/.yardkeeper/report.txt`) and a quick disk and load check
+every 5 minutes. Neither deletes anything. On Windows it prints one `schtasks` line to run; on a Linux server
+also run `loginctl enable-linger`.
+
+**4. See it**: `yardkeeper ui` opens a page in your browser (see "The yard" below). Read the report any time
+with `cat ~/.yardkeeper/report.txt`, or get a current reading with `yardkeeper watch --show`.
+
+**5. Optional: let it ask your sessions for help on its own.** Add `watch_ask = true` to
+`~/.yardkeeper/config.toml`. When free disk or machine load gets bad, every coding-agent session then gets one
+fixed request (see "The quick check"). It is off by default.
+
+**Upgrade:** pull the new version (`git pull`, or `pipx upgrade yardkeeper`) and run `python3 install.py` again.
+A page that is open keeps the old code until you close it: `yardkeeper ui --stop`.
+
+**Uninstall:** see "Uninstall" below. It removes the program and both jobs and keeps your reports.
 
 ## Use
 
     yardkeeper start                 # look around (reads only)
+    yardkeeper watch --show          # a quick current reading of free disk, load and swap (sends nothing)
+    yardkeeper ui                    # the page: every session at a glance; `ui --stop` closes it
     yardkeeper show <id>             # why one item is kept or offered
     yardkeeper approve <id>          # remove one reviewed item; asks for your account password
-    yardkeeper schedule --write      # hourly report; prints the one command that starts it
+    yardkeeper schedule --write --start   # both background jobs; `schedule --remove` stops and deletes them
     yardkeeper claim PATH --owner me --why "demo Friday"   # keep a folder out of every cleanup
     yardkeeper doctor                # is everything set up and connected?
+
+Your data lives in `~/.yardkeeper` (settings in `config.toml`, the latest report in `report.txt`).
 
 ## Coding agents
 
@@ -81,6 +106,27 @@ reminders use them:
 
 Answers are fixed words so that no session's free text ever reaches another session or the report.
 
+## The quick check (`yardkeeper watch`)
+
+The full report measures folders and asks git about every worktree, so on a machine that is already
+struggling it can take an hour, and the report goes stale exactly when you need it. `yardkeeper watch`
+reads three numbers (free disk, load, swap), so it always finishes. `yardkeeper schedule --write`
+sets it up to run every five minutes next to the hourly report. It never deletes or stops anything.
+
+- **Desktop notification** when free disk is below `alarm_below_gb` (default 15), at most once per
+  `ask_every_hours`.
+- **Asking sessions for help** is off until you set `watch_ask = true`. Then, when free disk is below
+  `ask_below_gb` (default 30), or has fallen `ask_drop_gb` in half an hour while space is already short,
+  every known session gets one fixed request: commit work worth keeping, merge or push finished branches,
+  remove your own finished worktrees and build output once their commits are safe, and start no new large
+  worktrees. When load per core is above `ask_load_per_core` (default 4) they get a second fixed request: cap
+  test and build workers at 2, run one heavy command at a time, start nothing new, stop what you are not using.
+- The same session is asked again after `ask_every_hours` (default 3) at the earliest, and an answer
+  (`still-needed`, `nothing-running`, `done`) quiets it. The wording is fixed in the program: no path or
+  free text from anyone ever reaches a session. A session reads a request at its next step; an idle one
+  cannot be woken, so check `yardkeeper doctor` and the report's **Needs you** list.
+- `yardkeeper doctor` says whether the quick check is running and whether asking is on.
+
 ## The yard (`yardkeeper ui`)
 
     yardkeeper ui            # opens a page on this computer; Ctrl+C closes it
@@ -91,6 +137,10 @@ exact changes first), and a note box with ready ideas: ease memory, cool the CPU
 merge and tidy, status check. A note goes to all or chosen sessions as a message from you.
 
 - It listens on 127.0.0.1 only and needs the random link it prints; it deletes nothing and stops nothing.
+- It cleans up after itself: only one page is open at a time (running `yardkeeper ui` again reopens the
+  first; `--new` starts a second), it closes itself after `ui_idle_minutes` (default 120, 0 keeps it open)
+  without a request, and `yardkeeper ui --stop` closes the open page from any terminal. Nothing is
+  signalled: the page closes itself when asked, using its own token. `yardkeeper doctor` says if one is open.
 - Sending asks for your account password, because any program running as you could start the page
   too. `ui_send_check = "none"` in `config.toml` turns that off.
 - A busy session reads a note at its next step; Claude Code and Antigravity also read it before
@@ -141,11 +191,28 @@ Yardkeeper decides with fixed rules. If you want a second opinion built in, it c
 
 ## Uninstall
 
-    python3 yardkeeper/install.py --uninstall
+    python3 yardkeeper/install.py --uninstall     # run from the folder you cloned
 
-This disconnects the agents and removes the program; your reports stay in `~/.yardkeeper`. To stop an
-hourly report: macOS `launchctl bootout gui/$(id -u)/dev.yardkeeper.tick`, Linux
-`systemctl --user disable --now yardkeeper.timer`, Windows `schtasks /Delete /TN Yardkeeper /F`.
+This disconnects your coding agents, stops and deletes both background jobs, and removes the program and the
+`yardkeeper` command. Your reports and settings in `~/.yardkeeper` are kept; delete that folder yourself if you
+want everything gone. Installed with pipx instead? `pipx uninstall yardkeeper`, after `yardkeeper schedule --remove`
+and `yardkeeper setup --remove`.
+
+To stop only the background jobs and keep the program: `yardkeeper schedule --remove`.
+To close only the page: `yardkeeper ui --stop`.
+
+## Questions people ask
+
+- **Does `yardkeeper ui` start a second Yardkeeper?** No. It starts a small page on your own machine
+  (127.0.0.1) that reads the files the background jobs write. It runs no scan. Running it again reopens the
+  same page; it closes itself after 2 hours unused; `yardkeeper ui --stop` closes it.
+- **The page or report looks old.** The full report is hourly and can take long on a busy machine. Run
+  `yardkeeper watch --show` for a reading from this minute, and `yardkeeper doctor` to see whether the 5-minute
+  check is running.
+- **Does anything delete my files?** Not on its own. Anything beyond provably orphaned build folders needs
+  your account password at a terminal (`yardkeeper approve`). Sessions are only ever sent fixed messages.
+- **A session did not answer.** An idle session cannot be woken, and some sessions hold a message until their
+  user approves it. The report's **Needs you** list shows what is waiting.
 
 ## Safety promise
 
